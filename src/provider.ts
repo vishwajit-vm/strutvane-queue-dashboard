@@ -12,10 +12,12 @@
  *   subkey for the dashboard's CSRF tokens.
  * - **`DatabaseConnectionToken`**: the queue tables and the dashboard's own tables.
  * - **`http.onRequest`** (handler `queueDashboard.serve`, after `auth.identity`): requests under
- *   the dashboard path are answered with the actor `@strutvane/auth` resolved; every other request
- *   passes through untouched. The framework's CSRF check runs before this hook.
+ *   the dashboard path are answered with the actor `@strutvane/auth` resolved; every other request,
+ *   and every dashboard request from a caller who may not open it, passes through untouched (the
+ *   app's own 404 answers it, so a hidden dashboard can't be told from a missing path). The
+ *   framework's CSRF check runs before this hook.
  * - **`PermissionProviderToken`** (when bound) is handed to the gate, so {@link platformGate} can
- *   ask for `system.queues`, `system.queues.manage` and `system.queues.payloads`.
+ *   ask for `queueDashboard.view`, `queueDashboard.manage` and `queueDashboard.payloads`.
  * - **`LoggerToken`**: warnings, and every action as an audit record unless the app sets its own.
  *
  * **Access is closed by default:** bind a gate in your own provider (or open the dashboard on
@@ -31,7 +33,7 @@
  * - **No `APP_KEY`:** the framework already refuses to boot.
  * - **The dashboard tables are missing** (migration not run): the recorder warns at most once a
  *   minute and keeps its counters (bounded); the overview shows queue sizes without metrics.
- * - **A gate that throws:** the request gets a 404 (fail closed).
+ * - **A gate that throws:** the request falls through to the app's 404 (fail closed).
  *
  * @module
  */
@@ -73,8 +75,10 @@ export {
   type PlatformGateOptions,
   platformGate,
   QUEUE_DASHBOARD_PERMISSION,
+  QUEUE_DASHBOARD_RESOURCE,
   QUEUE_MANAGE_PERMISSION,
   QUEUE_PAYLOADS_PERMISSION,
+  type QueueDashboardPermission,
 } from './access.ts'
 export type { AuditEvent } from './http/handler.ts'
 export type { ScheduledTaskView, ScheduleSource } from './schedule.ts'
@@ -146,6 +150,8 @@ export function auditToLogger(logger: Logger): (event: AuditEvent) => void {
     if (event.action === 'retry') log.info('queue dashboard: failed job retried', fields)
     else if (event.action === 'forget') log.warn('queue dashboard: failed job forgotten', fields)
     else if (event.action === 'flush') log.warn('queue dashboard: failed jobs flushed', fields)
+    else if (event.action === 'view_payload')
+      log.info('queue dashboard: job payload viewed', fields)
     else log.warn('queue dashboard: batch cancelled', fields)
   }
 }
@@ -253,19 +259,20 @@ export class QueueDashboardServiceProvider extends ServiceProvider {
       async (payload, control) => {
         const p = payload as HttpRequestHookPayload
         if (!handler.matches(p.request)) return undefined
-        control.stop()
         // Resolved per request, so a PermissionProvider bound late (or rebound in tests) is used.
         const permissions = container.has(PermissionProviderToken)
           ? container.make(PermissionProviderToken)
           : undefined
-        const answered: HttpRequestHookPayload = {
-          ...p,
-          response: await handler.fetch(p.request, {
-            actor: p.actor,
-            ...(p.clientAddress === undefined ? {} : { ip: p.clientAddress }),
-            ...(permissions === undefined ? {} : { permissions }),
-          }),
-        }
+        const response = await handler.serve(p.request, {
+          actor: p.actor,
+          ...(p.clientAddress === undefined ? {} : { ip: p.clientAddress }),
+          ...(permissions === undefined ? {} : { permissions }),
+        })
+        // Hidden: don't answer and don't stop the chain, so the app's router gives its normal 404
+        // (its own body, content type and CSP), the same as for any path that doesn't exist.
+        if (response === undefined) return undefined
+        control.stop()
+        const answered: HttpRequestHookPayload = { ...p, response }
         return answered
       },
       { name: HOOK_NAME, after: ['auth.identity'] },

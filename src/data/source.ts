@@ -294,8 +294,15 @@ export class QueueSource {
     return db
   }
 
-  #listable(name: string): ConnectionInfo & { readonly table: string } {
+  /**
+   * The connection `name`, if its jobs can be listed. A tenant caller gets one generic not-found
+   * for an unknown connection and for one whose driver keeps jobs elsewhere alike: names, drivers
+   * and the difference between "missing" and "not listable" describe the whole deployment.
+   */
+  #listable(name: string, scope: Scope): ConnectionInfo & { readonly table: string } {
     const info = this.connections().find((candidate) => candidate.name === name)
+    if (scope !== undefined && info?.table === undefined)
+      throw new QueueDashboardError('queue_dashboard_not_found')
     if (info === undefined)
       throw new QueueDashboardError(
         'queue_dashboard_invalid_query',
@@ -387,7 +394,7 @@ export class QueueSource {
     },
     scope: Scope,
   ): Promise<Page<QueuedRow>> {
-    const info = this.#listable(filter.connection)
+    const info = this.#listable(filter.connection, scope)
     const db = this.#db()
     const now = this.#options.now()
     const filtered = scope !== undefined || filter.job !== undefined

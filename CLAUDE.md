@@ -41,6 +41,7 @@ A queue dashboard for Strutvane apps (Laravel Horizon): metrics per queue (throu
 - Events carry no tenant: anything built from them (overview, completed, workers) is platform-only. Tenant callers see only jobs whose **verified** envelope names their tenant.
 - Never render API data with `innerHTML`; `test/ui.test.ts` checks the script source.
 - Never log error messages from the database or the queue (they can quote data): names and codes only.
+- Permission names must be `<resource>.<action>` (declare them with `permissionName()`); the test `permissionsFor` provider denies any other shape, like `@strutvane/auth`. A hidden dashboard returns `undefined` from `handler.serve` so the app's own 404 answers.
 
 ## Boundaries (non-negotiable)
 

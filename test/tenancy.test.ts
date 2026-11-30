@@ -13,6 +13,7 @@ import {
   ChargeCard,
   type DashboardApp,
   dashboardApp,
+  expectSameAsUnknownPath,
   SendMail,
   TENANT_A,
   TENANT_B,
@@ -140,6 +141,12 @@ for (const engine of ENGINES) {
         // A tenant sees only its own connections that can be listed, by name.
         const session = (await json(fixture, '/api/session', ACTORS.tenantAAdmin)).body
         expect(session['connections']).toEqual([{ name: 'database', listable: true }])
+        // An unknown connection and one that can't be listed look the same to a tenant.
+        const unknown = await json(fixture, '/api/jobs?connection=nope', ACTORS.tenantAAdmin)
+        const notListable = await json(fixture, '/api/jobs?connection=sync', ACTORS.tenantAAdmin)
+        expect(unknown.status).toBe(404)
+        expect(unknown.body['code']).toBe('queue_dashboard_not_found')
+        expect(notListable).toEqual(unknown)
         // An empty tenant id is still a tenant: it matches nothing.
         expect(ids((await json(fixture, '/api/jobs', ACTORS.emptyTenantAdmin)).body)).toEqual([])
         expect(ids((await json(fixture, '/api/failed', ACTORS.emptyTenantAdmin)).body)).toEqual([])
@@ -265,11 +272,8 @@ for (const engine of ENGINES) {
         const fixture = await dashboardApp({ gate: platformGate(), connection: db.connection })
         await seed(fixture)
         for (const actor of [ACTORS.tenantAAdmin, ACTORS.tenantBAdmin, ACTORS.emptyTenantAdmin])
-          for (const path of ['', '/api/jobs', '/api/failed', '/api/overview']) {
-            const response = await fixture.call(`${BASE}${path}`, { actor })
-            expect(response.status).toBe(404)
-            expect(await response.text()).toBe('Not Found')
-          }
+          for (const path of ['', '/api/jobs', '/api/failed', '/api/overview'])
+            await expectSameAsUnknownPath(fixture, `${BASE}${path}`, { actor })
         expect(
           (await fixture.call(`${BASE}/api/jobs`, { actor: ACTORS.platformAdmin })).status,
         ).toBe(200)

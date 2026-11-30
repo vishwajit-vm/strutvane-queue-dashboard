@@ -26,7 +26,7 @@ import {
 import { ENGINES, engineTitle, type OpenDatabase } from './helpers/engines.ts'
 
 const BASE = '/_strutvane/queues'
-const ALL = ['system.queues', 'system.queues.manage', 'system.queues.payloads']
+const ALL = ['queueDashboard.view', 'queueDashboard.manage', 'queueDashboard.payloads']
 
 async function get(fixture: DashboardApp, path: string): Promise<Record<string, unknown>> {
   const response = await fixture.call(`${BASE}${path}`, { actor: ACTORS.platformAdmin })

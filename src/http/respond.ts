@@ -96,8 +96,9 @@ export function problemFrom(error: QueueDashboardError): Response {
 }
 
 /**
- * The "nothing here" answer: the same plain 404 for a closed dashboard and an unknown path, so the
- * dashboard's existence isn't revealed to someone who may not open it.
+ * The "nothing here" answer of the handler's `fetch` for adapters that have no fallback.
+ * Mounted in an app, the provider doesn't use it: a hidden dashboard falls through to the app's
+ * own 404, so it can't be told from a path that doesn't exist.
  *
  * @example
  * if (!allowed) return hidden()

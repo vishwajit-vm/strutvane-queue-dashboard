@@ -8,19 +8,22 @@
  * 2. **The gate** (`authorize`), when the app binds one, is the only rule. Only a literal `true`
  *    opens the dashboard; `false`, anything else or a thrown error hides it (404). Start from
  *    {@link platformGate}: platform operators only, never a tenant's own admin.
- * 3. **Local development** (`APP_ENV=local`, no gate): open with the `manage` ability (payloads
- *    only with `localPayloads`), but only for a request addressed to a loopback host (`Host`
- *    header and URL) from a known loopback peer, that carries no proxy header (`Forwarded`,
- *    `X-Forwarded-*`, `X-Real-IP`). A page on another site can make a browser send requests to a
- *    local server under its own host name (DNS rebinding); those carry a foreign `Host`. A tunnel
- *    or reverse proxy on the same machine (ngrok, nginx, a dev-server proxy) connects from loopback
- *    and may rewrite `Host`: it adds forwarding headers, or the peer is unknown. All get a 404.
+ * 3. **Local development** (`APP_ENV=local`, no gate): open **read-only** (`manage` only with
+ *    `localManage`, payloads only with `localPayloads`), and only for a request addressed to a
+ *    loopback host (`Host` header and URL) from a known loopback peer, that carries no proxy header
+ *    (`Forwarded`, `X-Forwarded-*`, `X-Real-IP`). A page on another site can make a browser send
+ *    requests to a local server under its own host name (DNS rebinding); those carry a foreign
+ *    `Host`. A tunnel or reverse proxy on the same machine (ngrok, nginx, a dev-server proxy)
+ *    connects from loopback and may rewrite `Host`: it adds forwarding headers, or the peer is
+ *    unknown. All get a 404. A same-host proxy that adds **no** forwarding header, or a raw TCP
+ *    tunnel (`ssh -R`, `socat`), can't be told apart from a local browser, which is why local mode
+ *    never changes queue state or shows payloads unless the developer opts in.
  * 4. **Otherwise the dashboard doesn't exist** (404), so production is safe even if you forget it.
  *
  * Opening the dashboard (`view`) is one ability; two more are asked for separately, per request:
  * `manage` (retry, forget, flush, cancel) and `payloads` (see job data). {@link platformGate} maps
  * them to the permissions {@link QUEUE_DASHBOARD_PERMISSION}, {@link QUEUE_MANAGE_PERMISSION} and
- * {@link QUEUE_PAYLOADS_PERMISSION}.
+ * {@link QUEUE_PAYLOADS_PERMISSION}, all on the resource {@link QUEUE_DASHBOARD_RESOURCE}.
  *
  * Whatever the gate allows, an actor that carries a `tenantId` only ever sees its own tenant's
  * jobs and never anything global (the handler enforces it; see `http/handler.ts`).
@@ -28,16 +31,79 @@
  * @module
  */
 import { BlockList, isIP } from 'node:net'
-import type { Actor, Permission, PermissionProvider } from '@strutvane/framework/contracts'
+import type { Actor, PermissionProvider } from '@strutvane/framework/contracts'
+
+/**
+ * The permission contract shape `<resource>.<action>`: exactly one dot, a lowercase-first resource
+ * and an action of letters, digits, `_` and `-`. It is the shape `@strutvane/auth` checks before
+ * anything else: a name of any other shape (`system.queues.manage`) is denied for everyone, so it
+ * could never be granted.
+ */
+export const PERMISSION_SHAPE: RegExp =
+  /^([a-z][a-zA-Z0-9_-]{0,63})\.([a-zA-Z][a-zA-Z0-9_-]{0,63})$/
+
+/**
+ * `P` when it has the contract shape `<resource>.<action>` (two non-empty parts, one dot), else
+ * `never`. It makes a three-part name such as `'system.queues.manage'` fail to compile where a
+ * dashboard permission is declared; the character rules are checked at load time by
+ * {@link permissionName}.
+ *
+ * @example
+ * type Ok = ResourceActionPermission<'queueDashboard.view'> // 'queueDashboard.view'
+ * type No = ResourceActionPermission<'system.queues.manage'> // never
+ */
+export type ResourceActionPermission<P extends string> = P extends `${infer R}.${infer A}`
+  ? R extends ''
+    ? never
+    : A extends '' | `${string}.${string}`
+      ? never
+      : P
+  : never
+
+/**
+ * Declare a permission name, checked against the contract shape at compile time (two parts) and
+ * at load time ({@link PERMISSION_SHAPE}).
+ *
+ * **Why:** the first version used `system.queues.manage`, which the framework's loose `Permission`
+ * type (`${string}.${string}`) accepts but every real provider denies. A name that can never be
+ * granted silently locks a feature away, so the shape is enforced where the name is declared.
+ *
+ * @throws TypeError when the name does not have the contract shape
+ * @example
+ * const VIEW = permissionName('queueDashboard.view')
+ */
+export function permissionName<const P extends string>(name: P & ResourceActionPermission<P>): P {
+  if (!PERMISSION_SHAPE.test(name))
+    throw new TypeError(
+      `"${name}" is not a permission name of the shape <resource>.<action> (letters, digits, _ and -)`,
+    )
+  return name
+}
+
+/**
+ * The resource every dashboard permission is on (and the resource type the gate asks about).
+ * Apps using `@strutvane/auth` should add it to `wildcardExclude`, so a `'*'` role (an app's
+ * `admin`) doesn't get `manage` and `payloads` by accident: then only exact grants open it.
+ */
+export const QUEUE_DASHBOARD_RESOURCE = 'queueDashboard'
 
 /** The permission to open the dashboard. Grant it only to platform roles. */
-export const QUEUE_DASHBOARD_PERMISSION: Permission = 'system.queues'
+export const QUEUE_DASHBOARD_PERMISSION: 'queueDashboard.view' =
+  permissionName('queueDashboard.view')
 
 /** The permission to retry, forget and flush failed jobs and cancel batches. */
-export const QUEUE_MANAGE_PERMISSION: Permission = 'system.queues.manage'
+export const QUEUE_MANAGE_PERMISSION: 'queueDashboard.manage' =
+  permissionName('queueDashboard.manage')
 
 /** The permission to see job payloads (redacted). Hidden without it. */
-export const QUEUE_PAYLOADS_PERMISSION: Permission = 'system.queues.payloads'
+export const QUEUE_PAYLOADS_PERMISSION: 'queueDashboard.payloads' =
+  permissionName('queueDashboard.payloads')
+
+/** The three permissions the dashboard asks a PermissionProvider for. */
+export type QueueDashboardPermission =
+  | typeof QUEUE_DASHBOARD_PERMISSION
+  | typeof QUEUE_MANAGE_PERMISSION
+  | typeof QUEUE_PAYLOADS_PERMISSION
 
 /** The abilities beyond opening the dashboard. */
 export type DashboardAbility = 'manage' | 'payloads'
@@ -108,6 +174,11 @@ export interface AccessPolicy {
   readonly local: boolean
   /** Show payloads in local mode. Default off: a local database may hold copied production data. */
   readonly localPayloads?: boolean
+  /**
+   * Allow retry, forget, flush and cancel in local mode. Default off: a same-host proxy without
+   * forwarding headers, or a raw TCP tunnel, looks exactly like a local browser.
+   */
+  readonly localManage?: boolean
   readonly allowList: BlockList | undefined
 }
 
@@ -163,7 +234,7 @@ export interface PlatformGateOptions {
   readonly roles?: readonly string[]
   /**
    * Platform roles that may see payloads when no PermissionProvider is bound. Default: none
-   * (payloads stay hidden until you name a role, or grant `system.queues.payloads`).
+   * (payloads stay hidden until you name a role, or grant `queueDashboard.payloads`).
    */
   readonly payloadRoles?: readonly string[]
 }
@@ -173,9 +244,11 @@ export interface PlatformGateOptions {
  *
  * - Anonymous callers and **every actor with a `tenantId`** (a customer's own `admin` included)
  *   are refused.
- * - With a PermissionProvider (`@strutvane/auth`): `system.queues` opens the dashboard,
- *   `system.queues.manage` allows actions, `system.queues.payloads` shows payloads. A provider that
- *   throws refuses (fail closed).
+ * - With a PermissionProvider (`@strutvane/auth`): `queueDashboard.view` opens the dashboard,
+ *   `queueDashboard.manage` allows actions, `queueDashboard.payloads` shows payloads, each asked on
+ *   the resource `{ type: 'queueDashboard' }` (a provider denies a resource type that differs from
+ *   the permission's). A provider that throws refuses (fail closed). Add `queueDashboard` to
+ *   auth's `wildcardExclude` so a `'*'` role needs exact grants.
  * - Without one: `roles` (default `admin`) open it and allow actions; `payloadRoles` (default
  *   none) show payloads.
  *
@@ -187,13 +260,13 @@ export function platformGate(options: PlatformGateOptions = {}): DashboardGate {
   const payloadRoles: ReadonlySet<string> = new Set(options.payloadRoles ?? [])
   const check = async (
     context: DashboardAuthContext,
-    permission: Permission,
+    permission: QueueDashboardPermission,
     fallback: ReadonlySet<string>,
   ): Promise<boolean> => {
     const { actor, permissions } = context
     if (!isPlatformActor(actor)) return false
     if (permissions !== undefined) {
-      const decision = await permissions.can(actor, permission, { type: 'system' })
+      const decision = await permissions.can(actor, permission, { type: QUEUE_DASHBOARD_RESOURCE })
       return decision.allowed === true
     }
     return actor.roles.some((role) => fallback.has(role))
@@ -363,7 +436,7 @@ export async function decideAccess(
     mode: 'local',
     actor: context.actor,
     tenant,
-    manage: true,
+    manage: policy.localManage === true,
     payloads: policy.localPayloads === true,
   }
 }

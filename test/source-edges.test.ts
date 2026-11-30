@@ -4,6 +4,8 @@
  * (filters, paging, tenant scope); drivers that keep jobs outside the database; a connection whose
  * table is missing; and a source without a database or batch store.
  */
+
+import { randomBytes } from 'node:crypto'
 import { createLogger } from '@strutvane/framework/core'
 import {
   defineJob,
@@ -19,19 +21,22 @@ import { describe, expect, it } from 'vitest'
 import { platformGate } from '../src/access.ts'
 import { presentDetail } from '../src/data/present.ts'
 import { QueueSource } from '../src/data/source.ts'
+import { createDashboardHandler } from '../src/http/handler.ts'
 import { createRedactor } from '../src/redact.ts'
+import { resolveSettings } from '../src/settings.ts'
 import {
   ACTORS,
   ChargeCard,
   type DashboardApp,
   dashboardApp,
+  MemoryLogger,
   permissionsFor,
   SendMail,
   TENANT_A,
 } from './helpers/app.ts'
 
 const BASE = '/_strutvane/queues'
-const ALL = ['system.queues', 'system.queues.manage', 'system.queues.payloads']
+const ALL = ['queueDashboard.view', 'queueDashboard.manage', 'queueDashboard.payloads']
 
 /** A unique job with a deadline. */
 const ImportFile: JobDefinition<{ fileId: string; email: string }> = defineJob({
@@ -52,7 +57,7 @@ describe('job details', () => {
   it('shows chains, batch callbacks, unique locks, delays and deadlines; step data only with payloads', async () => {
     const fixture = await dashboardApp({
       gate: platformGate(),
-      permissions: permissionsFor({ 'ops-1': ALL, 'ops-2': ['system.queues'] }),
+      permissions: permissionsFor({ 'ops-1': ALL, 'ops-2': ['queueDashboard.view'] }),
       settings: { redact: ['email'] },
     })
     fixture.manager.jobs.register(ImportFile)
@@ -263,6 +268,46 @@ describe('connections and stores the dashboard cannot read in full', () => {
     ).rejects.toMatchObject({
       code: 'queue_dashboard_invalid_query',
     })
+    // A tenant caller can't tell an unknown connection from one that isn't listable (or learn its
+    // driver): one generic not-found for both, with the catalogue's own message.
+    const refusals = await Promise.all(
+      ['nope', 'redis', 'sync'].map((connection) =>
+        source.listJobs({ connection, state: 'pending', limit: 5 }, TENANT_A).then(
+          () => undefined,
+          (error: unknown) => error,
+        ),
+      ),
+    )
+    for (const error of refusals)
+      expect(error).toMatchObject({ code: 'queue_dashboard_not_found', status: 404 })
+    expect(new Set(refusals.map((error) => (error as Error).message)).size).toBe(1)
+    expect((refusals[1] as Error).message).not.toMatch(/redis|driver/)
+    // The same through the handler, where no connection can be listed at all.
+    const handler = createDashboardHandler({
+      settings: resolveSettings(undefined),
+      source: () => source,
+      metrics: () => undefined,
+      gate: () => ({ authorize: () => true }),
+      csrfKeys: [randomBytes(32)],
+      appEnv: 'production',
+      now: clock.now,
+      logger: new MemoryLogger(),
+      redactor: createRedactor(),
+    })
+    const asTenant = await handler.fetch(new Request(`http://localhost${BASE}/api/jobs`), {
+      actor: ACTORS.tenantAAdmin,
+    })
+    expect(asTenant.status).toBe(404)
+    expect(await asTenant.json()).toMatchObject({ code: 'queue_dashboard_not_found' })
+    const named = await handler.fetch(
+      new Request(`http://localhost${BASE}/api/jobs?connection=redis`),
+      { actor: ACTORS.tenantAAdmin },
+    )
+    expect(named.status).toBe(404)
+    const asPlatform = await handler.fetch(new Request(`http://localhost${BASE}/api/jobs`), {
+      actor: ACTORS.platformAdmin,
+    })
+    expect(asPlatform.status).toBe(503)
     await expect(source.listBatches({ limit: 5 })).rejects.toMatchObject({
       code: 'queue_dashboard_unavailable',
     })

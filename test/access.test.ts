@@ -16,8 +16,11 @@ import {
   isLoopbackAddress,
   isLoopbackHost,
   isPlatformActor,
+  PERMISSION_SHAPE,
+  permissionName,
   platformGate,
   QUEUE_DASHBOARD_PERMISSION,
+  QUEUE_DASHBOARD_RESOURCE,
   QUEUE_MANAGE_PERMISSION,
   QUEUE_PAYLOADS_PERMISSION,
   viaProxy,
@@ -153,17 +156,28 @@ describe('decideAccess', () => {
     ).toBe('hidden')
   })
 
-  it('gives local mode manage, payloads only when asked, and keeps a tenant actor confined', async () => {
+  it('keeps local mode read-only: manage and payloads only when asked, a tenant actor confined', async () => {
     const local = { ...closed, local: true }
     const peer = { actor: null, ip: '127.0.0.1' }
+    // A same-host proxy without forwarding headers, or a raw TCP tunnel, looks exactly like this
+    // request: by default it may look, never act.
     expect(await decideAccess(local, request(), peer)).toMatchObject({
-      manage: true,
+      manage: false,
       payloads: false,
       tenant: undefined,
     })
     expect(await decideAccess({ ...local, localPayloads: true }, request(), peer)).toMatchObject({
+      manage: false,
       payloads: true,
     })
+    expect(await decideAccess({ ...local, localManage: true }, request(), peer)).toMatchObject({
+      manage: true,
+      payloads: false,
+    })
+    for (const value of [1, 'true', {}, null])
+      expect(
+        await decideAccess({ ...local, localManage: value as unknown as boolean }, request(), peer),
+      ).toMatchObject({ manage: false })
     expect(
       await decideAccess(local, request(), { actor: ACTORS.tenantBAdmin, ip: '::1' }),
     ).toMatchObject({
@@ -220,8 +234,90 @@ describe('platformGate', () => {
     expect(await gate.can?.('payloads', ctx(ACTORS.platformAdmin, grants))).toBe(false)
     expect(await gate.can?.('manage', ctx(ACTORS.platformViewer, grants))).toBe(false)
     expect(await gate.can?.('payloads', ctx(ACTORS.platformViewer, grants))).toBe(true)
-    // With a provider, roles don't count: an admin without system.queues is refused.
+    // With a provider, roles don't count: an admin without queueDashboard.view is refused.
     expect(await gate.authorize(request(), ctx(ACTORS.platformAdmin, {}))).toBe(false)
+  })
+
+  it('uses names a real provider can grant: <resource>.<action> on the queueDashboard resource', async () => {
+    const names = [QUEUE_DASHBOARD_PERMISSION, QUEUE_MANAGE_PERMISSION, QUEUE_PAYLOADS_PERMISSION]
+    expect(names).toEqual([
+      'queueDashboard.view',
+      'queueDashboard.manage',
+      'queueDashboard.payloads',
+    ])
+    for (const name of names) {
+      expect(PERMISSION_SHAPE.test(name), name).toBe(true)
+      expect(name.split('.')[0]).toBe(QUEUE_DASHBOARD_RESOURCE)
+    }
+    // The gate asks with the matching resource type; a provider that denies a mismatched type
+    // (like @strutvane/auth) still grants each ability on its own.
+    const asked: unknown[] = []
+    const recording = permissionsFor({ 'ops-1': names })
+    const gate = platformGate()
+    const context = {
+      actor: ACTORS.platformAdmin,
+      permissions: {
+        can: async (...args: Parameters<typeof recording.can>) => {
+          asked.push([args[1], args[2]])
+          return recording.can(...args)
+        },
+      },
+    }
+    expect(await gate.authorize(request(), context)).toBe(true)
+    expect(await gate.can?.('manage', context)).toBe(true)
+    expect(await gate.can?.('payloads', context)).toBe(true)
+    expect(asked).toEqual([
+      [QUEUE_DASHBOARD_PERMISSION, { type: 'queueDashboard' }],
+      [QUEUE_MANAGE_PERMISSION, { type: 'queueDashboard' }],
+      [QUEUE_PAYLOADS_PERMISSION, { type: 'queueDashboard' }],
+    ])
+  })
+
+  it('the test provider denies every name a real provider would (the whole class)', async () => {
+    const all = [
+      'system.queues',
+      'system.queues.manage',
+      'system.queues.payloads',
+      'queueDashboard.view.extra',
+      'QueueDashboard.view',
+      '.view',
+      'queueDashboard.',
+      'queueDashboard',
+      'queue dashboard.view',
+      `${'a'.repeat(65)}.view`,
+    ]
+    const provider = permissionsFor({ 'ops-1': all })
+    // `system.queues` has the right shape (it was the old view name, which a '*' role covered);
+    // every other entry has not.
+    for (const name of all.slice(1)) {
+      const decision = await provider.can(ACTORS.platformAdmin, name as `${string}.${string}`)
+      expect(decision.allowed, name).toBe(false)
+      expect(decision.reason, name).toBe('default-deny:invalid-permission')
+    }
+    // Granted by name but asked on another resource type: denied, as auth does.
+    const mismatch = await permissionsFor({ 'ops-1': ['queueDashboard.view'] }).can(
+      ACTORS.platformAdmin,
+      'queueDashboard.view',
+      { type: 'system' },
+    )
+    expect(mismatch).toEqual({ allowed: false, reason: 'default-deny:resource-mismatch' })
+    // Property: any name with more than one dot is never granted, whatever the grants say.
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(fc.stringMatching(/^[a-z][a-zA-Z0-9]{0,8}$/), { minLength: 3, maxLength: 5 }),
+        async (parts) => {
+          const name = parts.join('.') as `${string}.${string}`
+          const decision = await permissionsFor({ 'ops-1': [name] }).can(ACTORS.platformAdmin, name)
+          return decision.allowed === false
+        },
+      ),
+    )
+  })
+
+  it('permissionName refuses a name of the wrong shape at load time too', () => {
+    expect(permissionName('queueDashboard.view')).toBe('queueDashboard.view')
+    for (const bad of ['Queue.view', 'queue.vi ew', 'queue.v!ew', `${'q'.repeat(70)}.view`])
+      expect(() => permissionName(bad as 'a.b'), bad).toThrow(TypeError)
   })
 
   it('falls back to platform roles without a provider; payloads need an explicit role', async () => {

@@ -9,7 +9,9 @@
  * keys, and bounds what it sends so one huge payload can't stall the page:
  *
  * - **Keys** that look sensitive (`password`, `token`, `apiKey`, `cardNumber`, …, the framework's
- *   list, plus `extraKeys`) have their value replaced by `[REDACTED]`, at any depth.
+ *   list, plus `extraKeys`) have their value replaced by `[REDACTED]`, at any depth. Keys are data
+ *   too (a map keyed by e-mail address or token), so every key is itself run through the text
+ *   redactor and cut to {@link MAX_KEY_LENGTH} characters.
  * - **Strings** are scanned for secrets in free text: `Bearer`/`Basic` credentials, credentials
  *   in URLs (`scheme://user:pass@host`), sensitive `key=value` / `key: value` / `"key":"value"`
  *   pairs, and JSON Web Tokens. Then they are cut to `maxString` characters.
@@ -22,6 +24,9 @@ import { DEFAULT_SENSITIVE_KEYS, REDACTED, sensitiveKeyMatcher } from '@strutvan
 
 /** What replaces content cut for depth or size. */
 export const ELIDED = '[…]'
+
+/** Longest object key shown, in characters (after redaction). */
+export const MAX_KEY_LENGTH = 128
 
 /**
  * Redaction options.
@@ -126,9 +131,11 @@ export function createRedactor(options: RedactOptions = {}): Redactor {
       const entries: [string, unknown][] = []
       const keys = Object.keys(node)
       for (const key of keys.slice(0, maxItems)) {
-        budget -= key.length
+        // Sensitivity is decided on the real key; what is shown is the key redacted and bounded.
+        const shown = text(key, MAX_KEY_LENGTH)
+        budget -= shown.length
         const child = (node as Record<string, unknown>)[key]
-        entries.push([key, isSensitive(key) ? REDACTED : walk(child, depth + 1)])
+        entries.push([shown, isSensitive(key) ? REDACTED : walk(child, depth + 1)])
       }
       if (keys.length > maxItems) entries.push([ELIDED, `${keys.length - maxItems} more`])
       // fromEntries defines own properties, so a "__proto__" key stays plain data.

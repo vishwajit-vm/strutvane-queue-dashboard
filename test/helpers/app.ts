@@ -34,7 +34,7 @@ import {
   type QueueManager,
   QueueManagerToken,
 } from '@strutvane/framework/queue'
-import { afterEach } from 'vitest'
+import { afterEach, expect } from 'vitest'
 import type { DashboardGate } from '../../src/access.ts'
 import { createDashboardTables } from '../../src/metrics/tables.ts'
 import {
@@ -135,12 +135,29 @@ export const ACTORS: {
   emptyTenantAdmin: { id: 'e-1', type: 'user', roles: ['admin'], tenantId: '', attrs: {} },
 }
 
-/** A PermissionProvider granting each actor id exactly the listed permissions. */
+/**
+ * The permission shape `@strutvane/auth` enforces before anything else
+ * (`packages/auth/src/policy/provider.ts`, `PERMISSION`). Copied, not imported from `src/`, so a
+ * wrong name in the dashboard can't be hidden by a matching mistake in the fake.
+ */
+const AUTH_PERMISSION_SHAPE = /^([a-z][a-zA-Z0-9_-]{0,63})\.([a-zA-Z][a-zA-Z0-9_-]{0,63})$/
+
+/**
+ * A PermissionProvider granting each actor id exactly the listed permissions, and denying like
+ * `@strutvane/auth` would: a permission that isn't `<resource>.<action>` is denied for everyone
+ * (`default-deny:invalid-permission`), and so is a resource ref whose type isn't the permission's
+ * resource (`default-deny:resource-mismatch`). Every suite uses it, so a permission name or
+ * resource type the real provider could never grant fails here too (the whole class, not one name).
+ */
 export function permissionsFor(
   grants: Readonly<Record<string, readonly string[]>>,
 ): PermissionProvider {
   return {
-    async can(actor, permission) {
+    async can(actor, permission, resource) {
+      const match = AUTH_PERMISSION_SHAPE.exec(permission)
+      if (match === null) return { allowed: false, reason: 'default-deny:invalid-permission' }
+      if (resource !== undefined && resource.type !== match[1])
+        return { allowed: false, reason: 'default-deny:resource-mismatch' }
       const allowed = actor !== null && (grants[actor.id] ?? []).includes(permission)
       return allowed
         ? { allowed: true, reason: 'allow:test' }
@@ -170,6 +187,49 @@ export const ChargeCard: JobDefinition<{ orderId: string; email: string }> = def
   },
 })
 
+/** How {@link DashboardApp.call} is called. */
+export type CallInit = RequestInit & { actor?: Actor | null; ip?: string; host?: string }
+
+/**
+ * A response reduced to what doesn't change per request: the request id, CSP nonces and the
+ * problem's `traceId` and `instance` (the path) are left out.
+ */
+export async function comparable(response: Response): Promise<{
+  status: number
+  headers: readonly (readonly [string, string])[]
+  body: unknown
+}> {
+  const text = await response.text()
+  let body: unknown = text
+  try {
+    const parsed: unknown = JSON.parse(text)
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const { traceId: _trace, instance: _instance, ...rest } = parsed as Record<string, unknown>
+      body = rest
+    }
+  } catch {
+    // Not JSON: compared as text.
+  }
+  const headers = [...response.headers]
+    .filter(([name]) => name !== 'x-request-id')
+    .map(([name, value]) => [name, value.replace(/'nonce-[^']+'/g, "'nonce-*'")] as const)
+  return { status: response.status, headers, body }
+}
+
+/**
+ * Assert that `path` answers exactly like a path the app doesn't have (same status, headers and
+ * body), for the same caller and method: a hidden dashboard must not be distinguishable.
+ */
+export async function expectSameAsUnknownPath(
+  fixture: DashboardApp,
+  path: string,
+  init: CallInit = {},
+): Promise<void> {
+  const answer = await comparable(await fixture.call(path, init))
+  const unknown = await comparable(await fixture.call('/no-such-path-in-this-app', init))
+  expect(answer).toEqual(unknown)
+}
+
 /** What {@link dashboardApp} returns. */
 export interface DashboardApp {
   readonly app: Application
@@ -178,10 +238,7 @@ export interface DashboardApp {
   readonly connection: Connection
   readonly manager: QueueManager
   /** Call the dashboard as `actor` (default: anonymous) from `ip`. */
-  call(
-    path: string,
-    init?: RequestInit & { actor?: Actor | null; ip?: string; host?: string },
-  ): Promise<Response>
+  call(path: string, init?: CallInit): Promise<Response>
   /** Write the recorder's buffer now. */
   flush(): Promise<void>
   /** Dispatch a job, optionally inside a tenant. */

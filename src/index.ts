@@ -26,11 +26,16 @@ export {
   isLoopbackAddress,
   isLoopbackHost,
   isPlatformActor,
+  PERMISSION_SHAPE,
   type PlatformGateOptions,
+  permissionName,
   platformGate,
   QUEUE_DASHBOARD_PERMISSION,
+  QUEUE_DASHBOARD_RESOURCE,
   QUEUE_MANAGE_PERMISSION,
   QUEUE_PAYLOADS_PERMISSION,
+  type QueueDashboardPermission,
+  type ResourceActionPermission,
 } from './access.ts'
 export {
   CSRF_HEADER,

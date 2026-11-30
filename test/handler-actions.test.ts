@@ -19,12 +19,12 @@ import {
 } from './helpers/app.ts'
 
 const BASE = '/_strutvane/queues'
-const ALL = ['system.queues', 'system.queues.manage', 'system.queues.payloads']
+const ALL = ['queueDashboard.view', 'queueDashboard.manage', 'queueDashboard.payloads']
 
 async function app() {
   return dashboardApp({
     gate: platformGate(),
-    permissions: permissionsFor({ 'ops-1': ALL, 'ops-2': ['system.queues'] }),
+    permissions: permissionsFor({ 'ops-1': ALL, 'ops-2': ['queueDashboard.view'] }),
   })
 }
 
@@ -275,8 +275,25 @@ describe('actions', () => {
     ).toBe(false)
   })
 
-  it("works in local mode with the anonymous developer's token", async () => {
+  it('refuses actions in local mode unless localManage is on (read-only by default)', async () => {
     const fixture = await dashboardApp({ env: { APP_ENV: 'local' } })
+    const id = await failedJob(fixture)
+    const session = (await (await fixture.call(`${BASE}/api/session`)).json()) as { csrf: string }
+    const response = await fixture.call(`${BASE}/api/failed/forget`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-queue-dashboard-csrf': session.csrf },
+      body: JSON.stringify({ id, confirm: id }),
+    })
+    expect(response.status).toBe(403)
+    expect(((await response.json()) as { code: string }).code).toBe('queue_dashboard_forbidden')
+    expect(await fixture.manager.failed.find(id)).toBeDefined()
+  })
+
+  it("works in local mode with localManage and the anonymous developer's token", async () => {
+    const fixture = await dashboardApp({
+      env: { APP_ENV: 'local' },
+      settings: { localManage: true },
+    })
     const id = await failedJob(fixture)
     const session = (await (await fixture.call(`${BASE}/api/session`)).json()) as { csrf: string }
     const response = await fixture.call(`${BASE}/api/failed/forget`, {

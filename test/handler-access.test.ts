@@ -1,23 +1,29 @@
 /**
  * The dashboard on a real booted Application (the framework's kernel and `http.onRequest` hook):
- * closed by default with the same plain 404 on every path, local mode only on loopback, the gate,
+ * closed by default (every path answers exactly like a path the app doesn't have), local mode only
+ * on loopback and read-only unless asked, the gate,
  * defensive headers, methods, unknown routes, internal errors that reveal nothing, and the
  * provider's boot rules.
  */
+import { randomBytes } from 'node:crypto'
 import { sql } from '@strutvane/framework/database'
 import { describe, expect, it } from 'vitest'
 import { platformGate } from '../src/access.ts'
-import { ACTORS, dashboardApp, SendMail } from './helpers/app.ts'
+import { createDashboardHandler } from '../src/http/handler.ts'
+import { createRedactor } from '../src/redact.ts'
+import { resolveSettings } from '../src/settings.ts'
+import {
+  ACTORS,
+  dashboardApp,
+  expectSameAsUnknownPath,
+  MemoryLogger,
+  SendMail,
+} from './helpers/app.ts'
 
 const BASE = '/_strutvane/queues'
 
-async function expectHidden(response: Response): Promise<void> {
-  expect(response.status).toBe(404)
-  expect(await response.text()).toBe('Not Found')
-}
-
 describe('closed by default', () => {
-  it('answers the same plain 404 for the page, the assets and the API without a gate', async () => {
+  it("answers the page, the assets and the API exactly like the app's own 404 without a gate", async () => {
     const fixture = await dashboardApp()
     for (const path of [
       '',
@@ -28,12 +34,42 @@ describe('closed by default', () => {
       '/api/overview',
       '/api/nope',
     ])
-      await expectHidden(await fixture.call(`${BASE}${path}`, { actor: ACTORS.platformAdmin }))
-    await expectHidden(
-      await fixture.call(`${BASE}/api/failed/flush`, {
-        method: 'POST',
-        actor: ACTORS.platformAdmin,
-      }),
+      await expectSameAsUnknownPath(fixture, `${BASE}${path}`, { actor: ACTORS.platformAdmin })
+    await expectSameAsUnknownPath(fixture, `${BASE}/api/failed/flush`, {
+      method: 'POST',
+      actor: ACTORS.platformAdmin,
+    })
+    // The dashboard's own CSP and text/plain body never reach a caller who may not open it.
+    const response = await fixture.call(`${BASE}/api/session`, { actor: ACTORS.platformAdmin })
+    expect(response.status).toBe(404)
+    expect(response.headers.get('content-security-policy') ?? '').not.toContain(
+      "default-src 'none'",
+    )
+    expect(response.headers.get('content-type')).not.toContain('text/plain')
+  })
+
+  it("the handler's own fetch still answers a plain 404 for adapters without a fallback", async () => {
+    const handler = createDashboardHandler({
+      settings: resolveSettings(undefined),
+      source: () => {
+        throw new Error('a hidden request must not read the queue')
+      },
+      metrics: () => undefined,
+      gate: () => undefined,
+      csrfKeys: [randomBytes(32)],
+      appEnv: 'production',
+      now: () => 0,
+      logger: new MemoryLogger(),
+      redactor: createRedactor(),
+    })
+    const hidden = await handler.fetch(new Request(`http://localhost${BASE}`), { actor: null })
+    expect(hidden.status).toBe(404)
+    expect(await hidden.text()).toBe('Not Found')
+    expect(await handler.serve(new Request(`http://localhost${BASE}`), { actor: null })).toBe(
+      undefined,
+    )
+    expect(await handler.serve(new Request('http://localhost/elsewhere'), { actor: null })).toBe(
+      undefined,
     )
   })
 
@@ -41,8 +77,7 @@ describe('closed by default', () => {
     const fixture = await dashboardApp()
     const up = await fixture.call('/up')
     expect(up.status).toBe(200)
-    const lookalike = await fixture.call('/_strutvane/queuesX')
-    expect(await lookalike.text()).not.toBe('Not Found')
+    await expectSameAsUnknownPath(fixture, '/_strutvane/queuesX')
   })
 
   it('does not exist at all when disabled', async () => {
@@ -56,7 +91,7 @@ describe('closed by default', () => {
 })
 
 describe('local mode', () => {
-  it('opens on loopback while APP_ENV=local, with every ability', async () => {
+  it('opens on loopback while APP_ENV=local, read-only and without payloads by default', async () => {
     const fixture = await dashboardApp({ env: { APP_ENV: 'local' } })
     const page = await fixture.call(BASE)
     expect(page.status).toBe(200)
@@ -67,8 +102,20 @@ describe('local mode', () => {
     expect(session).toMatchObject({
       mode: 'local',
       tenant: false,
-      abilities: { manage: true, payloads: false },
+      abilities: { manage: false, payloads: false },
     })
+  })
+
+  it('allows actions in local mode only when localManage is on', async () => {
+    const fixture = await dashboardApp({
+      env: { APP_ENV: 'local' },
+      settings: { localManage: true },
+    })
+    const session = (await (await fixture.call(`${BASE}/api/session`)).json()) as Record<
+      string,
+      unknown
+    >
+    expect(session['abilities']).toEqual({ manage: true, payloads: false })
   })
 
   it('shows payloads in local mode only when localPayloads is on', async () => {
@@ -80,23 +127,23 @@ describe('local mode', () => {
       string,
       unknown
     >
-    expect(session['abilities']).toEqual({ manage: true, payloads: true })
+    expect(session['abilities']).toEqual({ manage: false, payloads: true })
   })
 
   it('stays closed for a remote peer, a foreign host, or when switched off', async () => {
     const fixture = await dashboardApp({ env: { APP_ENV: 'local' } })
-    await expectHidden(await fixture.call(BASE, { ip: '203.0.113.7' }))
-    await expectHidden(await fixture.call(BASE, { headers: { 'x-forwarded-for': '203.0.113.7' } }))
+    await expectSameAsUnknownPath(fixture, BASE, { ip: '203.0.113.7' })
+    await expectSameAsUnknownPath(fixture, BASE, { headers: { 'x-forwarded-for': '203.0.113.7' } })
     // A foreign host (DNS rebinding) never gets the page: the framework refuses unknown hosts
     // (400) before the hook runs, and the dashboard itself would answer 404.
     expect((await fixture.call(BASE, { host: 'evil.test' })).status).not.toBe(200)
     const off = await dashboardApp({ env: { APP_ENV: 'local' }, settings: { local: false } })
-    await expectHidden(await off.call(BASE))
+    await expectSameAsUnknownPath(off, BASE)
   })
 
   it('never applies outside APP_ENV=local', async () => {
     const fixture = await dashboardApp({ env: { APP_ENV: 'production' } })
-    await expectHidden(await fixture.call(BASE))
+    await expectSameAsUnknownPath(fixture, BASE)
   })
 
   it('applies the IP allow-list before local mode', async () => {
@@ -104,7 +151,7 @@ describe('local mode', () => {
       env: { APP_ENV: 'local' },
       settings: { ipAllowList: ['10.0.0.0/8'] },
     })
-    await expectHidden(await fixture.call(BASE))
+    await expectSameAsUnknownPath(fixture, BASE)
   })
 })
 
@@ -113,7 +160,7 @@ describe('with platformGate()', () => {
     const fixture = await dashboardApp({ gate: platformGate() })
     expect((await fixture.call(BASE, { actor: ACTORS.platformAdmin })).status).toBe(200)
     for (const actor of [null, ACTORS.platformViewer, ACTORS.tenantAAdmin, ACTORS.emptyTenantAdmin])
-      await expectHidden(await fixture.call(BASE, { actor }))
+      await expectSameAsUnknownPath(fixture, BASE, { actor })
   })
 
   it('serves the page with a nonce CSP and defensive headers, and the assets with their types', async () => {

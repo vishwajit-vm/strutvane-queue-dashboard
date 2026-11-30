@@ -64,7 +64,7 @@ export const installer: DevkitInstaller = {
       'Run `node strut queue:table` (if you have not) and `node strut migrate` to create the tables.',
     )
     ctx.log.info(
-      'The dashboard is closed until you grant access: app.container.value(QueueDashboardGateToken, platformGate()) in a provider, then give operators system.queues.',
+      'The dashboard is closed until you grant access: app.container.value(QueueDashboardGateToken, platformGate()) in a provider, then give operators queueDashboard.view (and add queueDashboard to wildcardExclude in config/auth.ts).',
     )
   },
   async uninstall(ctx: DevkitInstallContext): Promise<void> {

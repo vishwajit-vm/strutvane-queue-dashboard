@@ -6,7 +6,7 @@
 import { REDACTED } from '@strutvane/framework/core'
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { createRedactor, ELIDED } from '../src/redact.ts'
+import { createRedactor, ELIDED, MAX_KEY_LENGTH } from '../src/redact.ts'
 
 describe('createRedactor().value', () => {
   const redactor = createRedactor({ extraKeys: ['email', 'phone'] })
@@ -25,6 +25,37 @@ describe('createRedactor().value', () => {
       nested: { apiKey: REDACTED, list: [{ accessToken: REDACTED, ok: 1 }] },
       customer: { email: REDACTED, Phone_Number: REDACTED, name: 'Ada' },
     })
+  })
+
+  it('redacts and bounds object keys too (keys are data: a map keyed by e-mail or token)', () => {
+    const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl'
+    const out = redactor.value({
+      [`Bearer ${'t'.repeat(30)}`]: 1,
+      [`https://user:hunter2@example.test/hook`]: 2,
+      [jwt]: 3,
+      [`password=${'p'.repeat(8)}`]: 4,
+      ['k'.repeat(1000)]: 5,
+      plain: 6,
+    }) as Record<string, unknown>
+    const keys = Object.keys(out)
+    const joined = keys.join('\n')
+    expect(joined).not.toContain('t'.repeat(30))
+    expect(joined).not.toContain('hunter2')
+    expect(joined).not.toContain(jwt)
+    expect(joined).not.toContain('p'.repeat(8))
+    expect(out['plain']).toBe(6)
+    for (const key of keys)
+      expect(key.length).toBeLessThanOrEqual(MAX_KEY_LENGTH + `${ELIDED} (1000 characters)`.length)
+    expect(keys.some((key) => key.startsWith('k'.repeat(MAX_KEY_LENGTH)))).toBe(true)
+  })
+
+  it('never lets a secret through in a key (property)', () => {
+    fc.assert(
+      fc.property(fc.stringMatching(/^[A-Za-z0-9]{12,40}$/), fc.string(), (secret, prefix) => {
+        const out = redactor.value({ [`${prefix} Bearer ${secret}`]: 1 }) as Record<string, unknown>
+        return Object.keys(out).every((key) => !key.includes(secret))
+      }),
+    )
   })
 
   it('masks secrets inside strings', () => {

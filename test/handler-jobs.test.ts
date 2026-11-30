@@ -7,7 +7,12 @@
 import { sql } from '@strutvane/framework/database'
 import { describe, expect, it } from 'vitest'
 import { platformGate } from '../src/access.ts'
-import { QueueDashboardScheduleToken } from '../src/provider.ts'
+import type { AuditEvent } from '../src/http/handler.ts'
+import {
+  auditToLogger,
+  QueueDashboardAuditToken,
+  QueueDashboardScheduleToken,
+} from '../src/provider.ts'
 import {
   ACTORS,
   ChargeCard,
@@ -18,7 +23,7 @@ import {
 } from './helpers/app.ts'
 
 const BASE = '/_strutvane/queues'
-const ALL = ['system.queues', 'system.queues.manage', 'system.queues.payloads']
+const ALL = ['queueDashboard.view', 'queueDashboard.manage', 'queueDashboard.payloads']
 
 async function get(
   fixture: DashboardApp,
@@ -40,7 +45,7 @@ function items(body: Record<string, unknown>): Record<string, unknown>[] {
 async function app(settings: Readonly<Record<string, unknown>> = { redact: ['email'] }) {
   return dashboardApp({
     gate: platformGate(),
-    permissions: permissionsFor({ 'ops-1': ALL, 'ops-2': ['system.queues'] }),
+    permissions: permissionsFor({ 'ops-1': ALL, 'ops-2': ['queueDashboard.view'] }),
     settings,
   })
 }
@@ -124,7 +129,7 @@ describe('jobs', () => {
 })
 
 describe('job detail', () => {
-  it('hides the payload without system.queues.payloads', async () => {
+  it('hides the payload without queueDashboard.payloads', async () => {
     const fixture = await app()
     const id = await fixture.dispatch(ChargeCard.with({ orderId: 'o1', email: 'ada@example.test' }))
     const detail = (await get(fixture, `/api/job?id=${id}`, ACTORS.platformViewer))[
@@ -142,7 +147,7 @@ describe('job detail', () => {
     expect(JSON.stringify(detail)).not.toContain('ada@example.test')
   })
 
-  it('shows only the error name and code without system.queues.payloads (messages quote data)', async () => {
+  it('shows only the error name and code without queueDashboard.payloads (messages quote data)', async () => {
     const fixture = await app()
     const id = await fixture.dispatch(ChargeCard.with({ orderId: 'o1', email: 'ada@example.test' }))
     await fixture.work()
@@ -165,6 +170,38 @@ describe('job detail', () => {
     const detail = (await get(fixture, `/api/job?id=${id}`))['job'] as Record<string, unknown>
     expect(detail['payload']).toBe('shown')
     expect(detail['data']).toEqual({ orderId: 'o1', email: '[REDACTED]' })
+  })
+
+  it('audits every job detail sent with its payload visible (who, which job, never the data)', async () => {
+    const fixture = await app()
+    const events: AuditEvent[] = []
+    fixture.app.container.value(QueueDashboardAuditToken, (event) => events.push(event))
+    const id = await fixture.dispatch(ChargeCard.with({ orderId: 'o1', email: 'ada@example.test' }))
+    await get(fixture, `/api/job?id=${id}`)
+    expect(events).toEqual([
+      {
+        action: 'view_payload',
+        at: fixture.clock.now(),
+        actorId: 'ops-1',
+        actorType: 'user',
+        tenantId: null,
+        mode: 'gate',
+        target: id,
+        outcome: 'ok',
+      },
+    ])
+    expect(JSON.stringify(events)).not.toContain('ada@example.test')
+    // Without the payloads ability nothing is shown, so nothing is audited.
+    await get(fixture, `/api/job?id=${id}`, ACTORS.platformViewer)
+    expect(events).toHaveLength(1)
+    // The default audit hook writes it to the framework logger at info.
+    fixture.app.container.value(QueueDashboardAuditToken, auditToLogger(fixture.logger))
+    await get(fixture, `/api/job?id=${id}`)
+    const logged = fixture.logger.entries.find(
+      (entry) => entry.message === 'queue dashboard: job payload viewed',
+    )
+    expect(logged?.level).toBe('info')
+    expect(logged?.fields).toMatchObject({ action: 'view_payload', target: id })
   })
 
   it('shows a failed job with its error redacted, and its recorded history', async () => {

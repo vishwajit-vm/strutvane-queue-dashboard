@@ -2,13 +2,19 @@
  * Type-level tests: misuse of the public API fails to compile.
  */
 import { describe, expectTypeOf, it } from 'vitest'
-import type { DashboardAbility, DashboardGate } from '../src/access.ts'
+import {
+  type DashboardAbility,
+  type DashboardGate,
+  permissionName,
+  type QueueDashboardPermission,
+  type ResourceActionPermission,
+} from '../src/access.ts'
 import { QueueDashboardError, type QueueDashboardErrorCode } from '../src/errors.ts'
 import type { AuditEvent } from '../src/http/handler.ts'
 import type { ScheduledTaskView } from '../src/schedule.ts'
 import type { QueueDashboardConfig } from '../src/settings.ts'
 
-type Actions = 'retry' | 'forget' | 'flush' | 'cancel_batch'
+type Actions = 'retry' | 'forget' | 'flush' | 'cancel_batch' | 'view_payload'
 const yes = (): string => 'yes'
 const onlyDelete = (ability: 'delete'): boolean => ability === 'delete'
 
@@ -23,6 +29,24 @@ describe('public types', () => {
     // @ts-expect-error: no such ability
     const wrong: DashboardGate = { authorize: () => true, can: onlyDelete }
     expectTypeOf(wrong).not.toBeAny()
+  })
+
+  it('permission names must have the contract shape <resource>.<action>', () => {
+    expectTypeOf<QueueDashboardPermission>().toEqualTypeOf<
+      'queueDashboard.view' | 'queueDashboard.manage' | 'queueDashboard.payloads'
+    >()
+    expectTypeOf<
+      ResourceActionPermission<'queueDashboard.view'>
+    >().toEqualTypeOf<'queueDashboard.view'>()
+    expectTypeOf<ResourceActionPermission<'system.queues.manage'>>().toBeNever()
+    expectTypeOf<ResourceActionPermission<'.view'>>().toBeNever()
+    expectTypeOf<ResourceActionPermission<'queueDashboard.'>>().toBeNever()
+    expectTypeOf<ResourceActionPermission<'queueDashboard'>>().toBeNever()
+    expectTypeOf(permissionName('queueDashboard.view')).toEqualTypeOf<'queueDashboard.view'>()
+    // @ts-expect-error: three parts can never be granted by a real provider
+    permissionName('system.queues.manage')
+    // @ts-expect-error: no action
+    permissionName('queueDashboard')
   })
 
   it('errors take only known lowercase codes', () => {

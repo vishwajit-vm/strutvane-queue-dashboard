@@ -1,4 +1,54 @@
-# NEXT: `@strutvane/queue-dashboard`, 2026-11-29
+# NEXT: `@strutvane/queue-dashboard`, 2026-11-30
+
+## 2026-11-30: second security review fixed (UNCOMMITTED, on top of 0c176a8)
+
+Branch `v2/queue-dashboard`, head 0c176a8 (the 29 Nov build, committed). The fixes below are in
+the working tree only: not committed, not pushed (coordinator's instruction).
+
+**Fixed, each with tests:**
+
+- **M1** permission names: `queueDashboard.view`, `queueDashboard.manage`,
+  `queueDashboard.payloads` (were `system.queues*`, which `@strutvane/auth` can never grant or, for
+  the view name, which a `*` role covers). `platformGate()` now asks on resource
+  `{ type: 'queueDashboard' }` (auth denies a resource type that differs from the permission's).
+  Names are declared with `permissionName()` (`ResourceActionPermission<P>`: 3-part names fail to
+  compile; characters checked at load). The test `permissionsFor` provider now denies like auth
+  (invalid shape, resource mismatch), so every suite catches the class. README: permissions table
+  and the `wildcardExclude: [..., 'queueDashboard']` instruction; THREAT-MODEL T2/T4/T7.
+- **L2** local mode is read-only by default; actions need `localManage: true` (new setting, also in
+  the config stub). README and THREAT-MODEL T14 / §5 reworded.
+- **L3** a hidden dashboard falls through to the app's own 404: `handler.serve()` returns
+  `undefined` and the hook neither answers nor stops the chain (`handler.fetch()` keeps a plain 404
+  for adapters). Tests compare each hidden path with an unknown path's answer.
+- **L4** object keys go through the text redactor, capped at 128 characters (`MAX_KEY_LENGTH`).
+- **L5** schedule `name`, `description`, `expression` are redacted (`sanitizeTasks(tasks, redactor)`).
+- **L6** audit event `view_payload` (target id, no data) when a job detail is sent with payloads
+  visible; the default logger hook writes it at `info`.
+- **L7** tenant callers get one generic `queue_dashboard_not_found` for any connection they can't
+  list (unknown or non-listable alike), also when no connection is listable.
+- Changeset: the existing unreleased `initial-queue-dashboard.md` was updated (new names, local
+  mode, audit) instead of adding a second one, because this version has never been released.
+
+**Results (this session, `STRUTVANE_TEST_DOCKER=off`, Windows; *agent-reported*):**
+`npx vitest run --coverage`: 17 files, 196 passed / 33 skipped (the Docker engine suites), type
+tests clean; coverage 96.18 stmts / 89.39 branches / 97.41 funcs / 96.86 lines. `npx tsc --noEmit`
+and `npx biome check .` clean; `check-code-rules.mjs` OK. The full gate with Docker and the 3×
+runs were NOT done (another heavy gate was running on the machine).
+
+**Open:**
+
+- **L8** (low): no rate limits and no overview caching; listed in THREAT-MODEL §5.
+- **Release blocker:** before publishing, the `@strutvane/framework` peer range, dev dependency
+  and `strutvane.compat` must move to the framework 0.3 range: framework 0.2 has no `./queue`
+  subpath. Not changed now (0.3 isn't published).
+- **Skeleton (other repo):** add `'queueDashboard'` to `wildcardExclude` in the skeleton's
+  `config/auth.ts`, and grant `queueDashboard.view` / `.manage` / `.payloads` to platform roles as
+  wanted. Not done here.
+- The old "Next" item 5 below (auth to ship `system.queues*`) is replaced by the skeleton item
+  above: no auth change is needed.
+- Full gate with Docker 3×, then a `security-reviewer` re-review of these fixes.
+
+## 2026-11-29 notes (the first build, now committed as 0c176a8)
 
 First build of the package, from the placeholder repo (README + LICENSE). **Stopped by the
 coordinator at the usage cap (12:24 IST) while the final 3× gate was in its first run.**

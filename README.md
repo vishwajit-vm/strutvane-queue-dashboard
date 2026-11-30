@@ -21,7 +21,7 @@ The installer writes `config/queue-dashboard.ts` and a migration, adds `QUEUE_DA
 
 ## Open it
 
-The dashboard lives at **`/_strutvane/queues`** and answers **404 to everyone** until you grant access:
+The dashboard lives at **`/_strutvane/queues`** and, until you grant access, answers everyone exactly like a path your app doesn't have (your app's own 404):
 
 ```ts
 // app/providers/app.provider.ts
@@ -34,17 +34,28 @@ export class AppServiceProvider extends ServiceProvider {
 }
 ```
 
-`platformGate()` admits **platform** actors only, never a tenant's own admin. With `@strutvane/auth` (or any PermissionProvider) it asks for:
+`platformGate()` admits **platform** actors only, never a tenant's own admin. With `@strutvane/auth` (or any PermissionProvider) it asks for these permissions, all on the resource `queueDashboard` (the shape `<resource>.<action>` that auth enforces):
 
 | Permission | Allows |
 |---|---|
-| `system.queues` | Opening the dashboard (read-only, payloads hidden) |
-| `system.queues.manage` | Retry, forget and flush failed jobs; cancel batches |
-| `system.queues.payloads` | Seeing job payloads (redacted) |
+| `queueDashboard.view` | Opening the dashboard (read-only, payloads hidden) |
+| `queueDashboard.manage` | Retry, forget and flush failed jobs; cancel batches |
+| `queueDashboard.payloads` | Seeing job payloads (redacted) |
+
+**Add `queueDashboard` to `wildcardExclude` in `config/auth.ts`.** Otherwise a role granted `'*'` (an app's usual `admin`) covers all three, payloads and actions included. Excluded, the resource is reached only by exact grants:
+
+```ts
+// config/auth.ts
+wildcardExclude: ['user', 'session', 'role', 'auditEvent', 'queueDashboard'],
+roles: {
+  admin: { scope: 'global', permissions: ['*', 'queueDashboard.view', 'queueDashboard.manage'] },
+  support: { scope: 'global', permissions: ['queueDashboard.view', 'queueDashboard.payloads'] },
+},
+```
 
 Without a PermissionProvider, the platform roles you pass (`platformGate({ roles: ['admin'], payloadRoles: ['support'] })`) decide; payloads stay hidden unless you name a role.
 
-**On your own machine:** with `APP_ENV=local` and no gate, the dashboard opens for requests to `localhost` from `localhost` (retry, forget and flush included; payloads only with `localPayloads: true`). Requests through a tunnel or proxy (ngrok, nginx, a dev-server proxy: anything that adds `X-Forwarded-*` or `Forwarded`) never open local mode. Set `local: false` in `config/queue-dashboard.ts` to turn it off.
+**On your own machine:** with `APP_ENV=local` and no gate, the dashboard opens **read-only** for requests to `localhost` from `localhost`: retry, forget and flush only with `localManage: true`, payloads only with `localPayloads: true`. Requests that carry proxy headers (ngrok, nginx, a dev-server proxy: anything that adds `X-Forwarded-*` or `Forwarded`) never open local mode. A proxy on the same machine that adds no such header, or a raw TCP tunnel (`ssh -R`, `socat`), can't be told apart from your own browser, which is why local mode never changes anything unless you opt in. Set `local: false` in `config/queue-dashboard.ts` to turn it off.
 
 ### Your own gate
 
@@ -74,7 +85,7 @@ Payloads can hold personal data, so they are **hidden by default**. When shown, 
 
 ## Actions
 
-Retry, forget, flush and cancel are POST requests that need the page's CSRF token (`X-Queue-Dashboard-Csrf`), a same-origin request, JSON, and a **typed confirmation**: `{ "id": "<id>", "confirm": "<id>" }`, or `{ "confirm": "flush failed jobs" }`. Every action is audited through the framework logger (`warn` for destructive ones), or through your own hook:
+Retry, forget, flush and cancel are POST requests that need the page's CSRF token (`X-Queue-Dashboard-Csrf`), a same-origin request, JSON, and a **typed confirmation**: `{ "id": "<id>", "confirm": "<id>" }`, or `{ "confirm": "flush failed jobs" }`. Every action is audited through the framework logger (`warn` for destructive ones), or through your own hook. So is every job detail sent with its payload visible (`action: 'view_payload'`, the job id, never the data):
 
 ```ts
 import { QueueDashboardAuditToken } from '@strutvane/queue-dashboard/provider'
@@ -104,7 +115,8 @@ app.container.value(QueueDashboardScheduleToken, {
 |---|---|---|
 | `enabled` | `true` (`QUEUE_DASHBOARD_ENABLED`) | Serve the dashboard (still closed until access is granted) |
 | `path` | `/_strutvane/queues` | URL prefix |
-| `local` | `true` | Open on loopback while `APP_ENV=local` and no gate is bound |
+| `local` | `true` | Open on loopback, read-only, while `APP_ENV=local` and no gate is bound |
+| `localManage` | `false` | Allow retry, forget, flush and cancel in local mode |
 | `localPayloads` | `false` | Show payloads (redacted) in local mode |
 | `ipAllowList` | none | Client IPs or CIDR ranges allowed to reach it |
 | `redact` | `[]` (installer: `['email', 'phone']`) | More payload keys to hide |
@@ -118,7 +130,7 @@ An invalid value stops the boot and names the setting.
 
 ## API
 
-The page is a thin client of a JSON API under the same path (GET `api/session`, `api/overview`, `api/jobs`, `api/completed`, `api/failed`, `api/job`, `api/batches`, `api/batch`, `api/workers`, `api/schedule`; POST `api/failed/retry`, `api/failed/forget`, `api/failed/flush`, `api/batches/cancel`). Errors are RFC 9457 problems with lowercase codes (`queue_dashboard_*`) and a hint. The same access rules apply to the API.
+The page is a thin client of a JSON API under the same path (GET `api/session`, `api/overview`, `api/jobs`, `api/completed`, `api/failed`, `api/job`, `api/batches`, `api/batch`, `api/workers`, `api/schedule`; POST `api/failed/retry`, `api/failed/forget`, `api/failed/flush`, `api/batches/cancel`). Errors are RFC 9457 problems with lowercase codes (`queue_dashboard_*`) and a hint. The same access rules apply to the API. Schedule task names, descriptions and expressions, and payload object keys, are redacted like payload values.
 
 ## Security
 

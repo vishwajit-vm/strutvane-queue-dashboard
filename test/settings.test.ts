@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { PROBLEMS, QueueDashboardError } from '../src/errors.ts'
 import { problem } from '../src/http/respond.ts'
+import { createRedactor } from '../src/redact.ts'
 import { sanitizeTasks } from '../src/schedule.ts'
 import { DEFAULT_PATH, resolveSettings } from '../src/settings.ts'
 
@@ -16,6 +17,7 @@ describe('resolveSettings', () => {
       path: DEFAULT_PATH,
       local: true,
       localPayloads: false,
+      localManage: false,
       ipAllowList: undefined,
       redact: [],
       pollSeconds: 5,
@@ -52,6 +54,7 @@ describe('resolveSettings', () => {
     [{ path: `/${'a'.repeat(200)}` }, 'path'],
     [{ local: 1 }, 'local'],
     [{ localPayloads: 'yes' }, 'localPayloads'],
+    [{ localManage: 'yes' }, 'localManage'],
     [{ ipAllowList: '10.0.0.0/8' }, 'ipAllowList'],
     [{ ipAllowList: ['10.0.0.0/99'] }, 'ipAllowList'],
     [{ redact: ['a b'] }, 'redact'],
@@ -79,30 +82,38 @@ describe('resolveSettings', () => {
 
 describe('sanitizeTasks', () => {
   it('keeps only documented fields, checked and bounded', () => {
-    const tasks = sanitizeTasks([
-      {
-        name: 'prune',
-        expression: '0 3 * * *',
-        nextRunAt: 5,
-        lastRunAt: -1,
-        lastOutcome: 'failed',
-        onOneServer: true,
-        secret: 'x',
-        timezone: 'UTC',
-        description: 'd'.repeat(400),
-      },
-      { name: 'odd', expression: '* * * * *', lastOutcome: 'exploded', withoutOverlapping: 'yes' },
-      { name: '', expression: 'x' },
-      null,
-      'task',
-      { expression: 'no name' },
-    ])
+    const tasks = sanitizeTasks(
+      [
+        {
+          name: 'prune',
+          expression: '0 3 * * *',
+          nextRunAt: 5,
+          lastRunAt: -1,
+          lastOutcome: 'failed',
+          onOneServer: true,
+          secret: 'x',
+          timezone: 'UTC',
+          description: 'd'.repeat(400),
+        },
+        {
+          name: 'odd',
+          expression: '* * * * *',
+          lastOutcome: 'exploded',
+          withoutOverlapping: 'yes',
+        },
+        { name: '', expression: 'x' },
+        null,
+        'task',
+        { expression: 'no name' },
+      ],
+      createRedactor(),
+    )
     expect(tasks).toHaveLength(2)
     expect(tasks[0]).toEqual({
       name: 'prune',
       expression: '0 3 * * *',
       timezone: 'UTC',
-      description: 'd'.repeat(300),
+      description: `${'d'.repeat(300)}[…] (400 characters)`,
       nextRunAt: 5,
       lastOutcome: 'failed',
       onOneServer: true,
@@ -111,8 +122,36 @@ describe('sanitizeTasks', () => {
     expect(
       sanitizeTasks(
         Array.from({ length: 600 }, (_v, i) => ({ name: `t${i}`, expression: '@daily' })),
+        createRedactor(),
       ),
     ).toHaveLength(500)
+  })
+})
+
+describe('sanitizeTasks redaction', () => {
+  it('runs name, description and expression through the redactor (apps build them from data)', () => {
+    const [task] = sanitizeTasks(
+      [
+        {
+          name: 'report for ops@example.test',
+          expression: 'https://hooks:s3cr3t-value@example.test/x',
+          description: 'POST with Authorization: Bearer abcdefghijklmnop and token=zzzyyyxxx',
+        },
+      ],
+      createRedactor({ extraKeys: ['email'] }),
+    )
+    const text = JSON.stringify(task)
+    expect(text).not.toContain('s3cr3t-value')
+    expect(text).not.toContain('abcdefghijklmnop')
+    expect(text).not.toContain('zzzyyyxxx')
+    expect(task?.name).toBe('report for ops@example.test'.slice(0, 200))
+    // Long values are cut and say so.
+    const [long] = sanitizeTasks(
+      [{ name: 'n'.repeat(400), expression: '@daily' }],
+      createRedactor(),
+    )
+    expect(long?.name.startsWith('n'.repeat(200))).toBe(true)
+    expect(long?.name).toContain('(400 characters)')
   })
 })
 

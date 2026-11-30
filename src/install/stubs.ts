@@ -31,16 +31,20 @@ export const CONFIG_SOURCE: string = `// The queue dashboard (@strutvane/queue-d
 //
 // The dashboard is at /_strutvane/queues and is CLOSED until your app grants access: bind a gate in
 // a provider (app.container.value(QueueDashboardGateToken, platformGate())), or open it on your own
-// machine with APP_ENV=local. Platform operators need system.queues to open it,
-// system.queues.manage to retry/forget/flush, and system.queues.payloads to see job data (redacted).
+// machine with APP_ENV=local. Platform operators need queueDashboard.view to open it,
+// queueDashboard.manage to retry/forget/flush, and queueDashboard.payloads to see job data
+// (redacted). With @strutvane/auth, add 'queueDashboard' to wildcardExclude in config/auth.ts so a
+// '*' role (admin) needs exact grants.
 import { defineConfig } from '@strutvane/framework'
 
 export default defineConfig((env) => ({
   /** Serve the dashboard. It still answers 404 to everyone the gate doesn't admit. */
   enabled: env.boolean('QUEUE_DASHBOARD_ENABLED', true),
   path: '/_strutvane/queues',
-  /** Open on localhost while APP_ENV=local and no gate is bound (never in production). */
+  /** Open on localhost, read-only, while APP_ENV=local and no gate is bound (never in production). */
   local: true,
+  /** Allow retry, forget and flush in local mode. Off: a proxy or tunnel can look like localhost. */
+  localManage: false,
   /** Show job payloads (redacted) in local mode. Off: a local database may hold copied real data. */
   localPayloads: false,
   /** Client IPs or CIDR ranges allowed to reach the dashboard, e.g. ['10.0.0.0/8']. Empty: any. */

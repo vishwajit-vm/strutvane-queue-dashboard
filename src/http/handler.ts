@@ -15,8 +15,10 @@
  * | `/api/failed/flush` `{ confirm: 'flush failed jobs' }` | POST | `manage` (tenant: removes only its own) |
  * | `/api/batches/cancel` `{ id, confirm: id }` | POST | `manage`, platform only |
  *
- * Every request first passes the access check (`access.ts`); a caller who may not open the
- * dashboard gets the same plain 404 for every path, so its existence isn't revealed. Every POST
+ * Every request first passes the access check (`access.ts`). For a caller who may not open the
+ * dashboard, {@link DashboardHandler.serve} answers nothing (`undefined`), so the app answers the
+ * request exactly as it answers any unknown path and the dashboard's existence isn't revealed;
+ * {@link DashboardHandler.fetch} turns that into a plain 404 for adapters without a fallback. Every POST
  * then needs a same-origin request, the page's CSRF token (`csrf.ts`), JSON, a body of at most
  * 4 KiB and the typed confirmation, and is audited.
  *
@@ -63,13 +65,14 @@ import { hidden, json, MAX_BODY_BYTES, problem, problemFrom, readBody, respond }
 export const FLUSH_PHRASE = 'flush failed jobs'
 
 /**
- * One audited action.
+ * One audited action. `view_payload` records that a job's detail was sent with its payload (and
+ * error text) visible: the target id only, never the data.
  *
  * @example
  * const event: AuditEvent = { action: 'retry', at, actorId: 'u1', actorType: 'user', tenantId: null, mode: 'gate', target: id, outcome: 'ok' }
  */
 export interface AuditEvent {
-  readonly action: 'retry' | 'forget' | 'flush' | 'cancel_batch'
+  readonly action: 'retry' | 'forget' | 'flush' | 'cancel_batch' | 'view_payload'
   readonly at: number
   readonly actorId: string | null
   readonly actorType: string | null
@@ -130,7 +133,13 @@ export interface DashboardHandler {
   readonly basePath: string
   /** Is this request for the dashboard (its base path or below)? */
   matches(request: Request): boolean
-  /** Answer a request (never throws). */
+  /**
+   * Answer a request, or `undefined` when the caller may not open the dashboard (or the request
+   * isn't under its path): the caller then lets the app answer, so a hidden dashboard looks
+   * exactly like a path that doesn't exist (same status, body and headers). Never throws.
+   */
+  serve(request: Request, info: DashboardRequestInfo): Promise<Response | undefined>
+  /** {@link serve}, with a plain 404 instead of `undefined` (for adapters with no fallback). */
   fetch(request: Request, info: DashboardRequestInfo): Promise<Response>
 }
 
@@ -320,11 +329,15 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
         .connections()
         .find((c) => c.name === source.manager.defaultConnection && c.table !== undefined)?.name ??
       source.connections().find((c) => c.table !== undefined)?.name
-    if (connection === undefined)
+    if (connection === undefined) {
+      // A tenant caller learns nothing about how the deployment's connections are set up.
+      if (context.access.tenant !== undefined)
+        throw new QueueDashboardError('queue_dashboard_not_found')
       throw new QueueDashboardError(
         'queue_dashboard_unavailable',
         'No queue connection keeps its jobs in the database, so jobs cannot be listed.',
       )
+    }
     const queue = query.string('queue', NAME_PATTERN)
     const job = query.string('job', JOB_PATTERN)
     const after = query.cursor(context.cursors.open)
@@ -447,10 +460,11 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
     }
     if (row === undefined && history.length === 0)
       throw new QueueDashboardError('queue_dashboard_not_found')
-    return json(200, {
-      job: row === undefined ? null : presentDetail(row, context.view),
-      history,
-    })
+    const detail = row === undefined ? null : presentDetail(row, context.view)
+    // Reading personal data is an access worth a trace (who looked at which job), like an action.
+    if (row !== undefined && context.view.payloads)
+      audit(context, { action: 'view_payload', target: row.id, outcome: 'ok' })
+    return json(200, { job: detail, history })
   }
 
   const batches = async (context: Context): Promise<Response> => {
@@ -504,7 +518,10 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
     const source = options.schedule?.()
     if (source === undefined) return json(200, { available: false, tasks: [] })
     const tasks = await source.tasks(now())
-    return json(200, { available: true, tasks: sanitizeTasks(Array.isArray(tasks) ? tasks : []) })
+    return json(200, {
+      available: true,
+      tasks: sanitizeTasks(Array.isArray(tasks) ? tasks : [], options.redactor),
+    })
   }
 
   /** The checks every POST passes before its own: origin, CSRF, ability, JSON, size. */
@@ -667,16 +684,25 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
     '/api/batches/cancel': { method: 'POST', run: cancelBatch },
   }
 
-  const fetch = async (request: Request, info: DashboardRequestInfo): Promise<Response> => {
+  const serve = async (
+    request: Request,
+    info: DashboardRequestInfo,
+  ): Promise<Response | undefined> => {
     let url: URL
     try {
       url = new URL(request.url)
     } catch {
-      return hidden()
+      return undefined
     }
-    if (!matches(request)) return hidden()
+    if (!matches(request)) return undefined
     const access = await decideAccess(
-      { gate: options.gate(), local, localPayloads: settings.localPayloads, allowList },
+      {
+        gate: options.gate(),
+        local,
+        localPayloads: settings.localPayloads,
+        localManage: settings.localManage,
+        allowList,
+      },
       request,
       {
         actor: info.actor,
@@ -684,7 +710,7 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
         ...(info.permissions === undefined ? {} : { permissions: info.permissions }),
       },
     )
-    if (access.kind !== 'allow') return hidden()
+    if (access.kind !== 'allow') return undefined
     const route = routes[url.pathname.slice(basePath.length)]
     if (route === undefined) return problem('queue_dashboard_not_found')
     const method = request.method.toUpperCase()
@@ -717,7 +743,10 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
     }
   }
 
-  return { basePath, matches, fetch }
+  const fetch = async (request: Request, info: DashboardRequestInfo): Promise<Response> =>
+    (await serve(request, info)) ?? hidden()
+
+  return { basePath, matches, serve, fetch }
 }
 
 /**

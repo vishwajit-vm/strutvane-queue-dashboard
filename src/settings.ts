@@ -33,6 +33,12 @@ export interface QueueDashboardConfig {
   readonly local?: boolean
   /** Show (redacted) payloads in local mode. Default `false`. */
   readonly localPayloads?: boolean
+  /**
+   * Allow retry, forget, flush and cancel in local mode. Default `false`: local mode is read-only,
+   * because a same-host proxy without forwarding headers or a raw TCP tunnel looks like a local
+   * browser.
+   */
+  readonly localManage?: boolean
   /** Client IPs or CIDR ranges allowed to reach the dashboard. Default: no IP restriction. */
   readonly ipAllowList?: readonly string[]
   /** More payload keys to redact (personal data such as `email`, `phone`). */
@@ -57,6 +63,7 @@ export interface DashboardSettings {
   readonly path: string
   readonly local: boolean
   readonly localPayloads: boolean
+  readonly localManage: boolean
   readonly ipAllowList: readonly string[] | undefined
   readonly redact: readonly string[]
   readonly pollSeconds: number
@@ -138,6 +145,7 @@ export function resolveSettings(raw: unknown): DashboardSettings {
     path: typeof path === 'string' ? path : DEFAULT_PATH,
     local: bool(config['local'], 'local', true),
     localPayloads: bool(config['localPayloads'], 'localPayloads', false),
+    localManage: bool(config['localManage'], 'localManage', false),
     ipAllowList,
     redact,
     pollSeconds: int(config['pollSeconds'], 'pollSeconds', 2, 300, 5),

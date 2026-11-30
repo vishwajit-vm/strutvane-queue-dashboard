@@ -66,7 +66,7 @@ export const PROBLEMS: Readonly<
   queue_dashboard_forbidden: {
     status: 403,
     title: 'Not allowed',
-    hint: 'Ask an administrator for the system.queues.manage permission to change queue state.',
+    hint: 'Ask an administrator for the queueDashboard.manage permission to change queue state.',
   },
   queue_dashboard_tenant_scope: {
     status: 403,

@@ -355,12 +355,12 @@ export const SCRIPT: string = `
           ['Verified', j.verified ? 'yes' : 'no: ' + (j.reason || 'the signature does not match')]]));
         if (j.error) {
           target.appendChild(el('h2', { text: 'Error' }));
-          target.appendChild(el('p', { class: 'bad', text: (j.error.code ? j.error.code + ': ' : '') + (j.error.message || 'message hidden: it can quote job data (needs system.queues.payloads)') }));
+          target.appendChild(el('p', { class: 'bad', text: (j.error.code ? j.error.code + ': ' : '') + (j.error.message || 'message hidden: it can quote job data (needs queueDashboard.payloads)') }));
           if (j.error.stack) target.appendChild(el('pre', { text: j.error.stack }));
         }
         target.appendChild(el('h2', { text: 'Payload' }));
         if (j.payload === 'shown') target.appendChild(el('pre', { text: JSON.stringify(j.data, null, 2) }));
-        else target.appendChild(el('p', { class: 'muted', text: j.payload === 'unverified' ? 'Not shown: this row does not carry a valid signature.' : 'Hidden. Payloads need the system.queues.payloads permission.' }));
+        else target.appendChild(el('p', { class: 'muted', text: j.payload === 'unverified' ? 'Not shown: this row does not carry a valid signature.' : 'Hidden. Payloads need the queueDashboard.payloads permission.' }));
         if (j.state === 'failed' && session.abilities.manage) {
           target.appendChild(el('div', { class: 'actions' }, [
             el('button', { type: 'button', text: 'Retry', onclick: function () { act('retry', j.id); } }),
