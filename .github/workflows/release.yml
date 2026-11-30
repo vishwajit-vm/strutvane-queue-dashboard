@@ -1,0 +1,200 @@
+# Managed by strutvane-tooling (canonical/.github/workflows/release.yml). Do not edit in package repos:
+# change it in strutvane-tooling and run `npm run sync` there.
+#
+# Release flow (ADR-0016, "version on main, CI publishes what's new"; ADR-0018, staged publishing):
+#   1. Contributors add changesets. A maintainer runs `npx changeset version` and commits
+#      `chore(release): <name>@<version>` on main.
+#   2. On every push to main, this workflow first runs EVERY production-readiness gate in ci.yml
+#      (hub docs/19: the OS x Node matrix, the repeat run, audit and secrets scan, package-check)
+#      as a called workflow; nothing later runs unless all of it is green.
+#   3. `build` (no OIDC token): installs exactly the lockfile, runs the full quality gate again,
+#      checks the dist-tags, packs the tarball (pack-release.mjs) and uploads it with its sha512 as
+#      the run's artifact. Everything that runs third-party code (dependencies, build tools, tests)
+#      runs here, where no publishing credential can be minted.
+#   4. `release-environment` (no OIDC token): checks the `npm-release` environment exists and is
+#      limited to main, so a repo that has not set it up fails with the setup steps instead of
+#      staging from an unprotected environment.
+#   5. `stage` (the ONLY job with `id-token: write`, in the `npm-release` environment): installs
+#      nothing but the pinned npm, checks out only the release scripts and package metadata,
+#      downloads the artifact, re-checks the sha512 against the build job's output, and STAGES that
+#      tarball (`npm stage publish <file>.tgz --ignore-scripts --provenance`) ONLY if the version is
+#      neither on npm nor already staged (idempotent). The dist-tag comes from the version:
+#      x.y.z → latest, x.y.z-next.N → latest too (decision #131: before 1.0 every approved release
+#      is the default), x.y.z-canary.N → canary. `latest` never moves backwards.
+#   6. If npm answers 409 (the version already exists), that is a skip, not a failure, but only
+#      after the published tarball's integrity matches this build; a staged-only version is skipped
+#      and this build's integrity is printed for the approver to compare (hub docs/18 §8, security
+#      review F-21). If the published integrity can't be read, the run fails.
+#   7. A maintainer approves the staged version on npmjs.com with 2FA; only then is it live. A CI run
+#      alone can never release anything.
+# Every job runs only from main (`github.ref == 'refs/heads/main'`, including manual runs), and the
+# environment's deployment-branch rule enforces the same on GitHub's side.
+# One-time setup per published package (also in the tooling README, "Release setup"):
+#   1. GitHub → repo → Settings → Environments → New environment `npm-release` → Deployment branches
+#      and tags → "Selected branches and tags" → add the rule `main` (nothing else).
+#   2. npmjs.com → package → Settings → Trusted Publisher → GitHub Actions: owner `vishwajit-vm`,
+#      repository `<this repo>`, workflow `release.yml`, environment `npm-release`, and BOTH "Allow
+#      npm publish" and "Allow npm dist-tag" left unticked (staged publishing only).
+#   3. GitHub → repo → Settings → Variables → Actions: RELEASE_ENABLED = true.
+# Until step 3 is done this workflow is skipped, so a repo can never try to publish early.
+# Actions are pinned to full commit SHAs (tag in the trailing comment; SHAs checked 2026-11-15;
+# upload-artifact and download-artifact checked 2026-11-21).
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  # Every gate in ci.yml, exactly as on pull requests. Same condition as the other jobs, so a repo
+  # that has not enabled releases doesn't run CI twice on each push.
+  ci:
+    if: github.repository_owner == 'vishwajit-vm' && vars.RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  # Builds and packs. No `id-token`: installs, build tools and tests never run where a publishing
+  # credential can be minted.
+  build:
+    needs: ci
+    if: github.repository_owner == 'vishwajit-vm' && vars.RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      tarball: ${{ steps.pack.outputs.tarball }}
+      integrity: ${{ steps.pack.outputs.integrity }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      # The .npmrc guards and `npm pack` behaviour need a recent npm; pin it so the build never
+      # depends on what the runner bundles (ADR-0018).
+      - name: Use npm 11.19.0
+        run: npm install --global npm@11.19.0
+
+      - name: No local-only or non-registry dependencies
+        run: node .github/scripts/check-deps.mjs
+
+      - name: Install (exactly the lockfile; install scripts only from the allowlist)
+        run: npm ci
+
+      - name: Verify registry signatures and provenance of installed packages
+        run: npm audit signatures
+
+      # Gated again on this runner: the tarball staged later is packed by this exact job.
+      - name: Quality gate (never stage a broken build)
+        run: npm run ci
+
+      - name: No dist-tag points below latest
+        run: node .github/scripts/check-dist-tags.mjs
+
+      - name: Pack the tarball and record its sha512
+        id: pack
+        run: node .github/scripts/pack-release.mjs --out "$RUNNER_TEMP/release"
+
+      # Kept for a week: long enough to re-run a failed `stage` job, short enough not to pile up.
+      - name: Upload the release artifact
+        if: steps.pack.outputs.tarball != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-tarball
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Fails closed when the `npm-release` environment is missing or not limited to main. GitHub would
+  # otherwise create it on the fly, unprotected, the first time `stage` names it. `actions: read`
+  # lets the job token read the environment settings (*unverified* whether public repos need it).
+  release-environment:
+    if: github.repository_owner == 'vishwajit-vm' && vars.RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Check out the release scripts only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/scripts/
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: The npm-release environment exists and allows only main
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node .github/scripts/check-release-environment.mjs
+
+  # The only job that can mint an OIDC token. It installs nothing but the pinned npm, runs no
+  # dependency, build or test, uses no cache, and its only npm actions are reading the registry and
+  # `npm stage publish` of the downloaded, re-verified tarball.
+  stage:
+    needs: [build, release-environment]
+    if: github.repository_owner == 'vishwajit-vm' && vars.RELEASE_ENABLED == 'true' && github.ref == 'refs/heads/main' && needs.build.outputs.tarball != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing (OIDC) + provenance
+    steps:
+      # No `cache:`: a cache written by another job must never feed the job that holds the token.
+      - name: Set up Node 24
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      # Before the checkout, so nothing from the repo can influence it. --ignore-scripts: npm itself
+      # needs none, and nothing may run here that the gate did not see.
+      - name: Use npm 11.19.0 (staged publishing)
+        run: npm install --global npm@11.19.0 --ignore-scripts
+
+      # The staging script, package.json (name and version), .npmrc and the readiness file only:
+      # no source, no lockfile, nothing that could be installed or run.
+      - name: Check out the release scripts and package metadata only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/scripts/
+            /package.json
+            /.npmrc
+            /RELEASE-READINESS.md
+          sparse-checkout-cone-mode: false
+
+      - name: Download the release artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-tarball
+          path: ${{ runner.temp }}/release
+
+      - name: Re-check the tarball's sha512 and stage it if it is new (approve on npmjs.com)
+        env:
+          EXPECTED_INTEGRITY: ${{ needs.build.outputs.integrity }}
+        run: node .github/scripts/publish-if-new.mjs --dir "$RUNNER_TEMP/release"

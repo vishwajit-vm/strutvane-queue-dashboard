@@ -1,0 +1,12 @@
+---
+'@strutvane/queue-dashboard': minor
+---
+
+First release of `@strutvane/queue-dashboard`, a queue dashboard in the spirit of Laravel Horizon, for the queue in `@strutvane/framework` 0.3 (RFC-0006).
+
+- **Overview:** throughput, failure rate and p50/p95/p99 runtime per queue and per job over 15 minutes to 7 days, live pending/delayed/reserved counts and the oldest runnable job's wait, active workers and a throughput chart. Metrics come from the queue's observability events (ids, names, timings and error codes only), buffered and written to the dashboard's own tables with retention.
+- **Jobs:** pending, delayed and reserved jobs (database connections), recent outcomes, failed jobs, cursor paging and filters; job detail with chain, batch, error, stack and history. Payloads are hidden unless the caller has `system.queues.payloads`, and always redacted (secret-looking keys, the app's own keys, secrets in strings). Rows whose signature no longer verifies are shown as unverified.
+- **Actions:** retry, forget and flush failed jobs, cancel batches: same-origin, CSRF token, JSON, typed confirmation, `system.queues.manage`, audited to the framework logger or the app's hook.
+- **Batches, workers (heartbeats) and the schedule** (through an optional source the app binds).
+- **Access is closed by default:** `platformGate()` (platform actors with `system.queues`), or loopback while `APP_ENV=local`. Tenant actors only ever see their own tenant's jobs and never a cross-tenant view, whatever the gate allows.
+- **Installer:** `node strut install:queue-dashboard` writes `config/queue-dashboard.ts`, a migration and `QUEUE_DASHBOARD_ENABLED`, and registers the provider; idempotent and reversible.

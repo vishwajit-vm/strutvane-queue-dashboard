@@ -1,0 +1,100 @@
+# NEXT: `@strutvane/queue-dashboard`, 2026-11-29
+
+First build of the package, from the placeholder repo (README + LICENSE). **Stopped by the
+coordinator at the usage cap (12:24 IST) while the final 3× gate was in its first run.**
+**Everything is UNCOMMITTED on purpose** (the project lead's instruction: no commit, no push, no
+publish; the office git identity was active). Commit with the personal identity once the hub's
+`node scripts/identity-check.mjs` prints `OK`. No test run or container of this package is left
+running (containers `strutvane-qd-test-*` removed).
+
+## Done (uncommitted)
+
+- **Scaffold** like the newest add-ons (health): package.json with the `strutvane` block,
+  tsconfig, biome, vitest (`maxWorkers: 4`, Docker global setup), tsdown; the canonical library
+  files copied from `packages/tooling/canonical` (not synced): `.github/` workflows and scripts,
+  `.claude/`, `.npmrc`, `.gitignore`, `.editorconfig`, `.gitattributes`, `tsconfig.base.json`,
+  `biome.base.json`, `vitest.shared.ts`, `vitest.perf.config.ts`, SECURITY.md,
+  RELEASE-READINESS.md (header filled), THREAT-MODEL.md (filled). LICENSE
+  `Copyright (c) 2026 Vishwajit Mall`, author `Vishwajit Mall`, TRADEMARKS.md from the hub
+  (#136). `.changeset/` pre mode `next`, one minor changeset `initial-queue-dashboard.md`
+  (0.2.0 → 0.3.0-next.0). CHANGELOG.md (title only), CLAUDE.md, README.md, package-lock.json
+  (from the registry; `check-deps.mjs` OK).
+- **THREAT-MODEL.md first** (T1–T14, each with its proving test), updated after the review.
+- **Server** (`src/`): access (deny by default, `platformGate()` with `system.queues` /
+  `.manage` / `.payloads`, local mode, IP allow-list), CSRF (keyring HMAC bound to the actor,
+  JSON subject), redaction (framework key matcher + `redact` keys; linear pair scan; JWT, Bearer,
+  URL credentials, `(key)=(value)`), queue reads with verified envelopes and bounded tenant
+  scans (`data/source.ts`, idle queues reported as 0), presenter (payloads and error
+  message/stack only with the payloads ability), overview maths, recorder + database/memory
+  stores + histograms + DDL (`metrics/`), handler (JSON API, actions with typed confirmation,
+  audit incl. refusals, sealed caller-bound cursors, no `scanned` for tenants, trimmed tenant
+  session), page + assets (no inline script/style, nonce CSP, `textContent` only), provider
+  (`http.onRequest` `queueDashboard.serve`, tokens: gate, schedule, audit, recorder), installer.
+- **UI decision: a self-contained page, not `@strutvane/ui` screens**: every package must work
+  alone (ECOSYSTEM rule 3); `@strutvane/ui` has no manifest field for add-on screens yet; it
+  matches the sibling operations tool (log-viewer). The JSON API is complete, so a `./react`
+  screen can follow without server changes.
+- **Security review** (`security-reviewer` agent, read-only): 0 critical, 0 high, 3 medium,
+  6 low. Fixed with tests the same session: M1 (error text behind payloads), M2 (sealed cursors,
+  no `scanned` for tenants), M3 (local mode refuses proxy headers and unknown peers; payloads off
+  unless `localPayloads: true`), L1 (linear redaction), L2 (CSRF subject), L3 (tenant session),
+  L4 (refusals audited), L5 (docs). L6 (retry under `sync` runs in the request) documented.
+- **Recorder fix:** a `flush()` during an in-flight write now schedules one follow-up write
+  (a worker's final "stopped" beat was lost on PostgreSQL under load).
+- **Tests** (`test/`, 17 files incl. `types.test-d.ts`): access, CSRF, redaction (property and
+  timing), query/cursor fuzzing and sealed cursors, histograms/overview, settings/problems, UI
+  source rules, recorder, database store on every engine, handler access/jobs/actions on a real
+  app, source edge cases, tenant matrix on every engine, end-to-end with a real `Worker` on every
+  engine, installer.
+
+## Results (this session, Windows, Node 24.21, npm 11.19; Docker on)
+
+- **Gate (`npm ci` + overlay, then `npm run ci`) green once, BEFORE the review fixes**: 16 files,
+  204 tests, coverage 94.86 stmts / 85.25 branches / 96.52 funcs / 95.63 lines, build OK.
+  Real MySQL 8.4, MariaDB 11.4, PostgreSQL 18, SQLite, PGlite.
+- After the fixes: non-Docker run 16 files, 181 passed / 33 skipped (Docker suites); tsc and
+  biome clean; `check-code-rules.mjs` and `check-deps.mjs` OK; `npm audit --omit=dev` 0.
+- **Last gate attempt with Docker** (before the redaction/flush fixes): 207/209; failures were
+  the redaction timing test (fixed: linear algorithm, 4 ms) and the PostgreSQL worker-stopped
+  race (fixed: flush follow-up). The rerun after those fixes was **stopped mid run 1** by the
+  coordinator: **the final code has not had a full green gate, and 3× green is NOT done.**
+
+## Failures / caveats
+
+- On this loaded machine vitest forks sometimes time out at start ("Timeout waiting for worker
+  to respond"); `maxWorkers: 4` was added for that, not yet proven by a full gate.
+- **Wait time** is live (oldest runnable job, database connections); events carry no wait.
+  Proposed RFC-0006 §12 amendment: `waitMs` on `queue.job.processing`.
+- **Events carry no tenant**: metrics, completed, workers, batches, schedule are platform-only.
+  Proposed amendment: `tenantId` on job events.
+- Reads the framework's documented queue tables (`queue:table`) with SQL: follow if they change.
+- Not run: publint, attw, `check-package.mjs`, `strutvane-ecosystem-guardian`, a re-review after
+  the fixes, an installer e2e in a real skeleton app.
+
+## How to verify (the queue API is not on npm yet)
+
+```bash
+cd C:\personal_projects\strutvane-work\fw-queues          # framework v2/queues, uncommitted, dist current
+npm pack --ignore-scripts --pack-destination <dir>        # strutvane-framework-0.2.0-next.1.tgz
+cd C:\personal_projects\strutvane\packages\queue-dashboard
+npm ci
+npm install --no-save --ignore-scripts <dir>\strutvane-framework-0.2.0-next.1.tgz
+npm run ci        # 3× in a row; Docker on (containers strutvane-qd-test-*, removed after)
+```
+
+package.json keeps the published `@strutvane/framework` 0.2.0-next.2 (dev) and `^0.2.0-next.0`
+(peer); plain `npm ci && npm run ci` fails typecheck until the framework ships `./queue` (0.3).
+
+## Next
+
+1. Run the gate above 3× green on the current code; record the numbers here and in
+   RELEASE-READINESS.md (R1, R2, R3 rows).
+2. Commit (personal identity), e.g. `feat: queue dashboard (metrics, jobs, actions, batches, workers, schedule)`.
+3. A `security-reviewer` re-review of the fixes; add the row to THREAT-MODEL.md's review log.
+4. When framework 0.3 with `./queue` is on npm: bump peer/dev/`strutvane.compat`, `npm install`,
+   plain `npm ci && npm run ci` 3×; publint, attw, `check-package.mjs`.
+5. `@strutvane/auth`: ship `system.queues`, `system.queues.manage`, `system.queues.payloads`
+   for platform roles (or document granting them).
+6. Hub: integration-map row (hooks, container tokens, installer, HTTP), tooling manifest target
+   `queue-dashboard`, the two RFC-0006 amendments, docs page, catalogue entry.
+7. Later: `./react` screen for `@strutvane/ui`; optional `queue-dashboard:prune` command.
