@@ -20,6 +20,13 @@
   90.39 branches / 98.15 funcs / 97.81 lines, build OK. `check-code-rules.mjs`, `check-deps.mjs`,
   `check-package.mjs` (21 files) and publint OK; `npm audit --omit=dev` 0. A local TruffleHog
   3.99.9 scan of the tree finds nothing unmarked. attw is left to CI.
+- **CI fix (PR #1, first run red on 5 of 6 OS jobs and the repeat job):** `test/integration.test.ts`
+  ran the real `Worker` with its default memory guard (stop between jobs once RSS > 512 MB). On
+  the GitHub runners the test process is above that once PGlite and coverage are loaded, so the
+  worker stopped after one job with reason `memory` (processed 1, failed 0, batch at 50%). SQLite
+  ran first and passed; Windows Node 24 happened to stay below. Fix: `runWorker` reads a fixed RSS
+  (`memoryUsage: () => 0`) and asserts the stop reason is `empty`. Proved locally by a temporary
+  640 MB buffer in the test process: before the fix the same 4 failures as CI, after it green.
 - **Open:** L8 (rate limits, overview caching) stays open (THREAT-MODEL §5). A
   `security-reviewer` re-review of the 2026-11-30 fixes has still not run. Skeleton
   `wildcardExclude` item below. Hub items (Next 6).

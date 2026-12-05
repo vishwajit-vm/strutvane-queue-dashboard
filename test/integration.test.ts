@@ -57,13 +57,22 @@ async function act(
   })
 }
 
+/**
+ * Works every queued job, then returns. The worker must stop because the queues are empty, never
+ * for another reason: its memory guard (default 512 MB of resident set) stops it between jobs, and
+ * a test process that has loaded PGlite and coverage can be above that on a CI runner, which made
+ * it stop after one job there (and only there). The guard is the framework's production behaviour,
+ * not what this suite tests, so it reads a fixed size here; the reason check makes any other early
+ * stop fail with its cause instead of a wrong count later.
+ */
 async function runWorker(fixture: DashboardApp): Promise<void> {
   const worker = new Worker(fixture.manager, {
     connection: 'database',
     queues: ['default', 'mail'],
     stopWhenEmpty: true,
+    memoryUsage: () => 0,
   })
-  await worker.run()
+  expect((await worker.run()).reason).toBe('empty')
 }
 
 for (const engine of ENGINES) {
