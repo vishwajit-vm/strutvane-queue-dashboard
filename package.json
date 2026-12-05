@@ -1,0 +1,140 @@
+{
+  "name": "@strutvane/queue-dashboard",
+  "version": "0.1.0",
+  "description": "A queue dashboard for Strutvane apps, like Laravel Horizon: throughput, wait time, runtime percentiles and failure rate per queue, jobs by status with redacted payloads, retry and forget failed jobs, batches, workers and the schedule, behind a deny-by-default platform gate.",
+  "keywords": [
+    "strutvane",
+    "queue",
+    "queue-dashboard",
+    "jobs",
+    "background-jobs",
+    "horizon",
+    "monitoring",
+    "observability"
+  ],
+  "homepage": "https://github.com/vishwajit-vm/strutvane-queue-dashboard#readme",
+  "bugs": {
+    "url": "https://github.com/vishwajit-vm/strutvane-queue-dashboard/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vishwajit-vm/strutvane-queue-dashboard.git"
+  },
+  "license": "MIT",
+  "author": "Vishwajit Mall",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "default": "./dist/index.mjs"
+    },
+    "./provider": {
+      "types": "./dist/provider.d.mts",
+      "default": "./dist/provider.mjs"
+    },
+    "./installer": {
+      "types": "./dist/installer.d.mts",
+      "default": "./dist/installer.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=24.3"
+  },
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": ">=11.19.0",
+      "onFail": "error"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "build": "tsdown",
+    "ci": "biome check . && tsc --noEmit && vitest run --coverage && tsdown",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release": "changeset publish",
+    "test:perf": "vitest run --config vitest.perf.config.ts"
+  },
+  "peerDependencies": {
+    "@strutvane/framework": "^0.3.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.7",
+    "@changesets/cli": "3.0.3",
+    "@electric-sql/pglite": "0.5.16",
+    "@strutvane/framework": "0.3.0",
+    "@types/node": "24.19.2",
+    "@types/pg": "8.23.1",
+    "@vitest/coverage-v8": "5.1.0",
+    "fast-check": "4.10.2",
+    "mysql2": "3.24.6",
+    "pg": "8.23.1",
+    "tsdown": "0.23.7",
+    "typescript": "6.0.3",
+    "vitest": "5.1.0"
+  },
+  "strutvane": {
+    "manifestVersion": 1,
+    "id": "queue-dashboard",
+    "displayName": "Queue dashboard",
+    "description": "Watch jobs, retries, failures, batches, workers and schedules",
+    "category": "operations",
+    "tags": [
+      "queue",
+      "jobs",
+      "monitoring"
+    ],
+    "kind": "package",
+    "docs": "https://github.com/vishwajit-vm/strutvane-queue-dashboard#readme",
+    "framework": "^0.3.0",
+    "compat": "^0.3.0",
+    "installer": "./dist/installer.mjs",
+    "installs": {
+      "config": [
+        "config/queue-dashboard.ts"
+      ],
+      "env": [
+        {
+          "key": "QUEUE_DASHBOARD_ENABLED",
+          "description": "Serve the queue dashboard (it stays closed until the app's gate admits someone)",
+          "secret": false
+        }
+      ],
+      "migrations": [
+        "create_queue_dashboard_tables"
+      ],
+      "routes": [
+        {
+          "method": "GET",
+          "path": "/_strutvane/queues"
+        }
+      ],
+      "providers": [
+        "@strutvane/queue-dashboard/provider"
+      ]
+    }
+  },
+  "allowScripts": {
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": false
+  }
+}
