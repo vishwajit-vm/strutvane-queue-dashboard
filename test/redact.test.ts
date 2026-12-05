@@ -31,7 +31,7 @@ describe('createRedactor().value', () => {
     const jwt = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl'
     const out = redactor.value({
       [`Bearer ${'t'.repeat(30)}`]: 1,
-      [`https://user:hunter2@example.test/hook`]: 2,
+      [`https://user:hunter2@example.test/hook`]: 2, // trufflehog:ignore
       [jwt]: 3,
       [`password=${'p'.repeat(8)}`]: 4,
       ['k'.repeat(1000)]: 5,

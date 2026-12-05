@@ -1,16 +1,11 @@
 # Managed by strutvane-tooling (canonical/.github/dependabot.yml).
 # Weekly, grouped update PRs. CI must pass before anything merges.
-# cooldown: a new release is only proposed once it is 3 days old, so a broken or withdrawn release
-# is usually pulled before it reaches us (matches check-lockfile-age.mjs in ci.yml; the .npmrc
-# min-release-age is the 1-day floor for any install). Security updates are not delayed.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 3
     groups:
       github-actions:
         patterns: ["*"]
@@ -19,8 +14,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    cooldown:
-      default-days: 3
     open-pull-requests-limit: 5
     ignore:
       # TypeScript is deliberately pinned to 6.x: TypeScript 7 (Go) ships no compiler API yet, and

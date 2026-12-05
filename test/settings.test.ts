@@ -134,7 +134,7 @@ describe('sanitizeTasks redaction', () => {
       [
         {
           name: 'report for ops@example.test',
-          expression: 'https://hooks:s3cr3t-value@example.test/x',
+          expression: 'https://hooks:s3cr3t-value@example.test/x', // trufflehog:ignore
           description: 'POST with Authorization: Bearer abcdefghijklmnop and token=zzzyyyxxx',
         },
       ],

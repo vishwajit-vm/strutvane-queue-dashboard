@@ -11,7 +11,7 @@
   checks before a gate is accepted; the project lead approves the staged release.
 -->
 
-Package: @strutvane/queue-dashboard · Version: 0.3.0-next.0 (pending changeset; not released) · Last reviewed: 2026-11-29
+Package: @strutvane/queue-dashboard · Version: 0.1.0 (first release; not on npm yet) · Last reviewed: 2026-12-05
 
 | Gate | What must be true (summary; docs/19 is the source) | Checked by | Status | Evidence | Date |
 |---|---|---|---|---|---|

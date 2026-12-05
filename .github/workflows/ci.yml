@@ -7,12 +7,8 @@
 #   verify         R1 + R2: the full gate (`npm run ci` = lint + typecheck + test + build) plus the
 #                  code rules, on Linux, Windows and macOS × Node 24 and 26 (both LTS).
 #   repeat         R2: the test suite three times in a row; one red run means a flaky test.
-#   security       R3: `npm audit --omit=dev --audit-level=high`, `npm audit signatures`, new
-#                  lockfile entries at least 3 days old, and a TruffleHog secrets scan.
-#   dependency-review  R3, pull requests only: advisories and MIT-compatible licences.
+#   security       R3: `npm audit --omit=dev --audit-level=high` and a TruffleHog secrets scan.
 #   package-check  R5: tarball contents, publint and @arethetypeswrong/cli on the packed tarball.
-#   release-hygiene  R5/R8: a changeset for published changes, the versioning policy, metadata.
-# CodeQL is not wired yet (NEXT.md): it needs its own workflow with `security-events: write`.
 # Every job runs Node with --unhandled-rejections=strict (R2): a forgotten rejection crashes the
 # test run instead of passing silently.
 # npm only (hub docs/18 §7). Dependencies always come from the npm registry exactly as pinned in
@@ -142,81 +138,15 @@ jobs:
       - name: No high or critical advisories in production dependencies
         run: npm audit --omit=dev --audit-level=high
 
-      # Every installed package must carry a valid registry signature (and provenance where the
-      # publisher has it). Needs node_modules, so install first; --ignore-scripts because nothing
-      # here needs to run, and this job only reads.
-      - name: Install for the signature check (no scripts)
-        run: npm ci --ignore-scripts
-
-      - name: Registry signatures and provenance of installed packages
-        run: npm audit signatures
-
-      # Lockfile entries this change adds must be at least 3 days old on npm (Dependabot's
-      # cooldown matches). @strutvane/* is exempt. Uses the same base commit as a changeset check.
-      - name: New dependencies are at least 3 days old
-        env:
-          CHANGE_EVENT: ${{ github.event_name }}
-          CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node .github/scripts/check-lockfile-age.mjs
-
       # TruffleHog OSS (AGPL-3.0, free; gitleaks-action needs a paid licence for organisations).
       # The action pulls the scanner image by `version`, so the image is pinned by tag AND digest;
-      # pinning only the action SHA would still run whatever "latest" is. Verified, unknown AND
-      # unverified findings fail the job: a pattern match is a secret until shown otherwise. Test
-      # fixtures with fake secrets go in .github/secret-scan-exclude.txt (one path regex per line,
-      # owned by the repo, reviewed through CODEOWNERS).
+      # pinning only the action SHA would still run whatever "latest" is. Verified and unknown
+      # findings fail the job; unverified pattern matches (test fixtures) are not reported.
       - name: Secrets scan (commits in this push or pull request)
         uses: trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc # v3.99.9
         with:
           version: 3.99.9@sha256:2ec535840f860aa27f11fee20222fb790326ecd66325c96bd49d02ec6af46eca
-          extra_args: --results=verified,unknown,unverified --exclude-paths=.github/secret-scan-exclude.txt
-
-  # Pull requests only: new or changed dependencies with a high or critical advisory, or a licence
-  # that can't ship inside an MIT package, fail the PR. Runtime dependencies only (dev tools never
-  # reach users; checked against the action's source, v5.0.1: licence checks use the same scope
-  # filter). Needs the repo's dependency graph, which public repos have.
-  dependency-review:
-    name: dependency-review (advisories, licences)
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Review dependency changes
-        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
-        with:
-          fail-on-severity: high
-          fail-on-scopes: runtime
-          allow-licenses: MIT, MIT-0, ISC, BSD-2-Clause, BSD-3-Clause, 0BSD, Apache-2.0, BlueOak-1.0.0, CC0-1.0, CC-BY-4.0, Unlicense, Zlib, Python-2.0
-
-  # Release hygiene (tooling README "Release hygiene"): a changeset for every change to published
-  # code, the versioning policy and the package metadata. Full history, for the changeset range.
-  release-hygiene:
-    name: release-hygiene (changeset, version policy, metadata)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out (full history, to see every commit of the change)
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Set up Node 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-
-      - name: A changeset for every change to published code
-        env:
-          CHANGE_EVENT: ${{ github.event_name }}
-          CHANGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node .github/scripts/check-changeset.mjs
-
-      - name: Versioning policy (pre mode next, no major before 1.0, framework ranges)
-        run: node .github/scripts/check-version.mjs
-
-      - name: Package metadata (repository, links, licence, publishConfig, docs)
-        run: node .github/scripts/check-metadata.mjs
+          extra_args: --results=verified,unknown
 
   package-check:
     name: package-check (tarball, publint, attw)

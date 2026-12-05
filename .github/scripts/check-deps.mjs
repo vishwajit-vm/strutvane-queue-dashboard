@@ -85,94 +85,22 @@ export function findLockfileProblems(lock) {
   }
   /** @type {string[]} */
   const problems = []
-  const entries = /** @type {Record<string, Record<string, unknown> | null>} */ (packages)
-  for (const [path, value] of Object.entries(entries)) {
+  for (const [path, value] of Object.entries(packages)) {
     if (path === '') continue
-    const entry = value ?? {}
+    const entry = /** @type {Record<string, unknown>} */ (value ?? {})
     if (entry['link'] === true) {
       problems.push(`package-lock.json: ${path} is a local link`)
       continue
     }
-    if (entry['inBundle'] === true) {
-      // Bundled entries ship inside their parent's tarball (no `resolved`), so they are only
-      // acceptable when the parent really declares bundled dependencies; otherwise `inBundle`
-      // would be a way to skip every check below.
-      if (!bundledByParent(entries, path)) {
-        problems.push(
-          `package-lock.json: ${path} is marked inBundle, but its parent declares no bundleDependencies`,
-        )
-      }
-      continue
-    }
-    const name = lockEntryName(path, entry)
-    const version = entry['version']
+    if (entry['inBundle'] === true) continue
     const resolved = entry['resolved']
     if (typeof resolved !== 'string' || !resolved.startsWith(REGISTRY)) {
       problems.push(
         `package-lock.json: ${path} is resolved from ${typeof resolved === 'string' ? `"${resolved}"` : 'nowhere'}, not ${REGISTRY}`,
       )
-      continue
-    }
-    // The URL must be THE tarball of this name and version, so a lockfile edit can't keep the
-    // registry host while swapping in another package's (or another version's) tarball.
-    const expected =
-      typeof version === 'string' && name ? registryTarball(name, version) : undefined
-    if (resolved !== expected) {
-      problems.push(
-        `package-lock.json: ${path} (${name ?? '?'}@${typeof version === 'string' ? version : '?'}) is resolved from "${resolved}", expected "${expected ?? 'a name and version'}"`,
-      )
-    }
-    const integrity = entry['integrity']
-    if (typeof integrity !== 'string' || !/^sha512-[A-Za-z0-9+/]+=*$/.test(integrity)) {
-      problems.push(
-        `package-lock.json: ${path} has no sha512 integrity (got ${JSON.stringify(integrity)})`,
-      )
     }
   }
   return problems
-}
-
-/**
- * The package name of a lockfile entry: its `name` field (set for npm aliases such as
- * `"x": "npm:real@1"`, whose folder is the alias) or the folder after the last `node_modules/`.
- * Exported for tests.
- * @param {string} path
- * @param {Record<string, unknown>} entry
- * @returns {string | undefined}
- */
-export function lockEntryName(path, entry) {
-  if (typeof entry['name'] === 'string' && entry['name'] !== '') return entry['name']
-  const at = path.lastIndexOf('node_modules/')
-  return at === -1 ? undefined : path.slice(at + 'node_modules/'.length)
-}
-
-/**
- * The registry tarball URL npm records for `name@version`:
- * `https://registry.npmjs.org/@scope/pkg/-/pkg-1.2.3.tgz`. Exported for tests.
- * @param {string} name
- * @param {string} version
- */
-export function registryTarball(name, version) {
-  const base = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name
-  return `${REGISTRY}${name}/-/${base}-${version}.tgz`
-}
-
-/**
- * True when the nearest ancestor of `path` that is not itself bundled declares bundled
- * dependencies (`bundleDependencies`/`bundledDependencies`: `true` or a non-empty list).
- * @param {Record<string, Record<string, unknown> | null>} entries
- * @param {string} path
- */
-function bundledByParent(entries, path) {
-  let parent = path
-  for (;;) {
-    const at = parent.lastIndexOf('/node_modules/')
-    parent = at === -1 ? '' : parent.slice(0, at)
-    const entry = entries[parent] ?? {}
-    if (entry['inBundle'] === true && parent !== '') continue
-    const declared = entry['bundleDependencies'] ?? entry['bundledDependencies']
-    return declared === true || (Array.isArray(declared) && declared.length > 0)
-  }
 }
 
 /**

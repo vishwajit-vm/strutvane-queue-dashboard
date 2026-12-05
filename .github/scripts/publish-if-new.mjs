@@ -21,30 +21,9 @@
 //   - if the version is PUBLISHED, its registry integrity must equal this build's `npm pack`
 //     integrity, otherwise the run fails;
 //   - if it is only STAGED (not visible yet), the run skips and prints this build's integrity, so
-//     the maintainer can compare it with the staged tarball before approving;
-//   - if the published integrity can't be read (anything but "not found"), the run FAILS: a 409
-//     never turns into a skip on an error.
-//
-// Build and stage are separate jobs (release.yml). The `build` job (no OIDC token) installs, gates
-// and packs with pack-release.mjs, which writes `<file>.tgz` and `<file>.tgz.sha512` and passes the
-// integrity on as a job output. This script runs in the `stage` job, the only job that can mint an
-// OIDC token, and stages ONLY that tarball: pass the downloaded artifact folder with
-// `--dir <folder>` and the build job's integrity in EXPECTED_INTEGRITY. Before any npm call it
-// checks that the folder holds exactly the tarball `npm pack` makes for this name and version plus
-// its checksum file, and that the tarball's sha512, the checksum file and the build job's output
-// all agree. It then runs `npm stage publish <file>.tgz --ignore-scripts`, so no dependency, build
-// tool or lifecycle script ever runs where the token can be minted. The only npm commands this
-// script runs are `view`, `stage list` and `stage publish`.
-//
-// Order of approvals: if ANOTHER version of the package is staged and not yet approved, staging
-// is refused until it is approved or rejected on npmjs.com. Two versions waiting at once can be
-// approved in the wrong order, and the older one would then become the newest live release.
-// `npm stage list` exposes staged versions; when it can't be read (it may need more than the OIDC
-// token, *unverified*), the run warns and continues, and the "never below latest" rule plus the
-// maintainer's review on npmjs.com remain the guard.
+//     the maintainer can compare it with the staged tarball before approving.
 import { spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -138,13 +117,6 @@ export function decide({ version, published, latest, staged = [] }) {
   if (staged.includes(version)) {
     return { action: 'skip', reason: `${version} is already staged and waiting for approval` }
   }
-  const waiting = staged.filter((v) => v !== version && !published.includes(v))
-  if (waiting.length > 0) {
-    throw new Error(
-      `refusing to stage ${version}: ${waiting.join(', ')} ${waiting.length === 1 ? 'is' : 'are'} staged and waiting for approval. ` +
-        'Approve or reject it on npmjs.com first (one waiting version at a time keeps approvals in order), then re-run this workflow.',
-    )
-  }
   // Never move `latest` backwards (pre-releases included, since `next` releases now go there).
   // The `0.0.0-reserved.N` placeholders that hold unreleased names are always lower.
   if (tag === 'latest' && latest && comparePrecedence(version, latest) < 0) {
@@ -230,33 +202,6 @@ export function resolveConflict({ version, localIntegrity, publishedIntegrity })
 }
 
 /** @typedef {{ name: string, version: string }} ReleaseTarget */
-
-/**
- * The reminder the staging step prints for the approver: the per-version "Security review" row
- * of RELEASE-READINESS.md (hub docs/19 R3). It never blocks: a review is a judgement call, made by
- * people and the security-reviewer agent, so CI shows it and the approver acts on it. Pure.
- * Exported for tests.
- * @param {string | undefined} readiness RELEASE-READINESS.md text, or undefined when missing
- * @param {ReleaseTarget} target
- * @returns {string}
- */
-export function securityReminder(readiness, { name, version }) {
-  const head =
-    `reminder: before approving ${name}@${version} on npmjs.com, confirm the security review of ` +
-    "this version's new surface is done (THREAT-MODEL.md review log, 0 open critical/high)."
-  const row = (readiness ?? '').split(/\r?\n/).find((l) => /^\|\s*Security review\s*\|/i.test(l))
-  if (!row) {
-    return (
-      `${head}\n  RELEASE-READINESS.md has no "Security review" row; add it from ` +
-      'strutvane-tooling canonical/RELEASE-READINESS.md.\n'
-    )
-  }
-  const cells = row.split('|').map((c) => c.trim())
-  const status = cells[4] || 'not checked'
-  const evidence = cells[5] || 'none'
-  const date = cells[6] || 'never'
-  return `${head}\n  RELEASE-READINESS.md "Security review": ${status} (evidence: ${evidence}; date: ${date}).\n`
-}
 
 /**
  * The package to stage, or `undefined` when the root is private. Pure. Exported for tests.
@@ -361,107 +306,45 @@ function registryState(/** @type {string} */ name, /** @type {string} */ cwd) {
 }
 
 /**
- * The file name `npm pack` gives `name@version`: `@strutvane/redis` 0.2.0 →
- * `strutvane-redis-0.2.0.tgz`. Exported for tests.
+ * Parse a JSON string value printed by `npm view … --json` / `npm pack --json`, tolerating
+ * empty output. Returns the first string found.
+ * @param {string} text
+ * @param {(data: unknown) => unknown} pick
+ * @returns {string | undefined}
+ */
+function jsonString(text, pick) {
+  try {
+    const value = pick(JSON.parse(text))
+    return typeof value === 'string' && value !== '' ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Integrity (sha512) of the tarball this build would publish. Scripts never run here. */
+function localIntegrity(/** @type {string} */ cwd) {
+  const r = runNpm(['pack', '--dry-run', '--json', '--ignore-scripts'], cwd)
+  if (r.status !== 0) return undefined
+  return jsonString(r.stdout ?? '', (d) =>
+    Array.isArray(d) && d[0] && typeof d[0] === 'object' ? d[0].integrity : undefined,
+  )
+}
+
+/** Integrity of the published `name@version`, or undefined if that version is not published. */
+function publishedIntegrity(/** @type {ReleaseTarget} */ { name, version }, cwd = '.') {
+  const r = runNpm(['view', `${name}@${version}`, 'dist.integrity', '--json'], cwd)
+  if (r.status !== 0) return undefined
+  return jsonString(r.stdout ?? '', (d) => d)
+}
+
+/**
+ * Stage the package unless it is already published or staged; a 409 goes through
+ * resolveConflict.
  * @param {ReleaseTarget} target
- */
-export function packFileName({ name, version }) {
-  return `${name.replace(/^@/, '').replace('/', '-')}-${version}.tgz`
-}
-
-/**
- * The npm integrity string (`sha512-<base64>`) of a tarball's bytes. Exported for tests.
- * @param {Buffer} bytes
- */
-export function integrityOf(bytes) {
-  return `sha512-${createHash('sha512').update(bytes).digest('base64')}`
-}
-
-/**
- * The checksum file pack-release.mjs writes next to a tarball. Exported for tests.
- * @param {string} tarball file name of the tarball
- */
-export function checksumFileName(tarball) {
-  return `${tarball}.sha512`
-}
-
-/**
- * Check the artifact handed over by the build job before anything is staged. Pure. Exported for
- * tests. The artifact folder must hold exactly two files: the tarball `npm pack` makes for this
- * name and version, and its `.sha512` checksum file. The tarball's sha512 must equal both the
- * checksum file and the integrity the build job passed as a job output (EXPECTED_INTEGRITY).
- * Failure scenarios it names: a missing or renamed tarball (the version in package.json moved),
- * extra files (a different or tampered artifact), a missing checksum, a missing job output, and
- * any disagreement between the three integrity values.
- * @param {{
- *   target: ReleaseTarget,
- *   files: readonly string[],
- *   integrity: string | undefined,
- *   recorded: string | undefined,
- *   expected: string | undefined,
- * }} input `integrity` is the tarball's own sha512 (undefined when it is missing), `recorded`
- *   the checksum file's content
- * @returns {string | undefined} the problem, or undefined when the tarball is the build's
- */
-export function verifyRelease({ target, files, integrity, recorded, expected }) {
-  const want = packFileName(target)
-  const sum = checksumFileName(want)
-  if (!files.includes(want)) {
-    return `the build artifact has no "${want}" (it holds: ${files.join(', ') || 'nothing'}); ${target.name}@${target.version} packs as "${want}"`
-  }
-  const extra = files.filter((f) => f !== want && f !== sum)
-  if (extra.length > 0) {
-    return `the build artifact holds unexpected files (${extra.join(', ')}); it must hold only "${want}" and "${sum}"`
-  }
-  if (!files.includes(sum) || !recorded) {
-    return `the build artifact has no checksum "${sum}"; refusing to stage an unverified file`
-  }
-  if (!expected) {
-    return 'the build job did not pass the tarball sha512 (EXPECTED_INTEGRITY); refusing to stage an unverified file'
-  }
-  if (recorded !== expected) {
-    return `"${sum}" says ${recorded}, but the build job recorded ${expected}; refusing to stage it`
-  }
-  if (integrity !== expected) {
-    return `tarball integrity ${integrity ?? 'unknown'} differs from the build job's ${expected}; refusing to stage it`
-  }
-  return undefined
-}
-
-/**
- * What `npm view <name>@<version> dist.integrity --json` says. Pure. Exported for tests.
- * - exit 0 with a value: published, with that integrity;
- * - exit 0 with no output, or E404: not published;
- * - anything else (network, auth, registry error): unknown, which callers must treat as a failure.
- * @param {{ status: number | null, stdout: string, stderr: string }} r
- * @returns {{ state: 'found', integrity: string } | { state: 'absent' } | { state: 'error', detail: string }}
- */
-export function readPublishedIntegrity(r) {
-  if (r.status === 0) {
-    const text = r.stdout.trim()
-    if (text === '') return { state: 'absent' }
-    try {
-      const value = JSON.parse(text)
-      if (typeof value === 'string' && value !== '') return { state: 'found', integrity: value }
-    } catch {
-      // fall through: unparsable output is an error, not "absent"
-    }
-    return { state: 'error', detail: `unexpected npm view output: ${text.slice(0, 200)}` }
-  }
-  if (/\bE404\b|404 Not Found/.test(r.stderr)) return { state: 'absent' }
-  return { state: 'error', detail: r.stderr.trim().slice(0, 500) || `exit code ${r.status}` }
-}
-
-/**
- * Stage the build's tarball unless the version is already published or staged; a 409 goes
- * through resolveConflict. Only `npm stage publish <tarball> --ignore-scripts` is run with the
- * OIDC token: no install, no lifecycle script, nothing from the repo's dependencies.
- * @param {ReleaseTarget} target
- * @param {{ tarball: string, integrity: string }} build
  * @param {string} cwd
  * @returns {StageOutcome}
  */
-function stageOne(target, build, cwd) {
+function stageOne(target, cwd) {
   const { name, version } = target
   const decision = decide({
     version,
@@ -469,21 +352,9 @@ function stageOne(target, build, cwd) {
     staged: stagedState(name, cwd),
   })
   if (decision.action === 'skip') return { status: 'skipped', detail: decision.reason }
-  process.stdout.write(
-    `staging ${name}@${version} with tag "${decision.tag}" from ${build.tarball}\n`,
-  )
+  process.stdout.write(`staging ${name}@${version} with tag "${decision.tag}"\n`)
   const r = runNpm(
-    [
-      'stage',
-      'publish',
-      build.tarball,
-      '--ignore-scripts',
-      '--access',
-      'public',
-      '--provenance',
-      '--tag',
-      decision.tag,
-    ],
+    ['stage', 'publish', '--access', 'public', '--provenance', '--tag', decision.tag],
     cwd,
   )
   process.stdout.write(r.stdout ?? '')
@@ -492,36 +363,14 @@ function stageOne(target, build, cwd) {
     return { status: 'staged', detail: 'staged. Approve it on npmjs.com to make it live.' }
   }
   if (isPublishConflict(`${r.stdout ?? ''}\n${r.stderr ?? ''}`)) {
-    const view = runNpm(['view', `${name}@${version}`, 'dist.integrity', '--json'], cwd)
-    const published = readPublishedIntegrity({
-      status: view.status,
-      stdout: view.stdout ?? '',
-      stderr: view.stderr ?? '',
-    })
-    if (published.state === 'error') {
-      return {
-        status: 'failed',
-        detail: `npm answered 409 for ${version}, and reading the published integrity failed (${published.detail}); not assuming anything. Re-run the workflow`,
-        code: 1,
-      }
-    }
     return resolveConflict({
       version,
-      localIntegrity: build.integrity,
-      publishedIntegrity: published.state === 'found' ? published.integrity : undefined,
+      localIntegrity: localIntegrity(cwd),
+      publishedIntegrity: publishedIntegrity(target, cwd),
     })
   }
   const code = r.status ?? 1
   return { status: 'failed', detail: `npm stage publish exited with code ${code}`, code }
-}
-
-/**
- * The value after `--flag` in argv, or undefined.
- * @param {string} flag
- */
-function argValue(flag) {
-  const at = process.argv.indexOf(flag)
-  return at === -1 ? undefined : process.argv[at + 1]
 }
 
 function main() {
@@ -532,45 +381,10 @@ function main() {
     process.stdout.write(`${String(root['name'])} is private, nothing to publish.\n`)
     return
   }
-  const dir = argValue('--dir')
-  if (!dir) {
-    throw new Error(
-      'pass --dir <folder>: the artifact the build job packed with pack-release.mjs (release.yml). This script stages only that prebuilt tarball and never builds or installs anything itself',
-    )
-  }
-  if (!existsSync(dir) || !statSync(dir).isDirectory())
-    throw new Error(`artifact folder ${dir} not found`)
-  const files = readdirSync(dir).sort()
-  const name = packFileName(target)
-  const tarball = join(dir, name)
-  const sum = join(dir, checksumFileName(name))
-  const isFile = (/** @type {string} */ f) => existsSync(f) && statSync(f).isFile()
-  const integrity = isFile(tarball) ? integrityOf(readFileSync(tarball)) : undefined
-  const recorded = isFile(sum) ? readFileSync(sum, 'utf8').trim() : undefined
-  const problem = verifyRelease({
-    target,
-    files,
-    integrity,
-    recorded,
-    expected: process.env['EXPECTED_INTEGRITY']?.trim() || undefined,
-  })
-  if (problem || !integrity) throw new Error(problem ?? 'tarball could not be read')
-  process.stdout.write(`tarball ${name} verified: ${integrity}
-`)
-  const outcome = stageOne(target, { tarball: resolve(tarball), integrity }, repoRoot)
+  const outcome = stageOne(target, repoRoot)
   const label = outcome.status === 'skipped' ? 'skip' : outcome.status
   process.stdout.write(`${label}: ${target.name}@${target.version}: ${outcome.detail}\n`)
-  if (outcome.status === 'failed') {
-    process.exitCode = outcome.code
-    return
-  }
-  // A version waiting for approval (just staged, or staged by an earlier run): remind the
-  // approver of the per-version security review. Never blocks.
-  if (outcome.status === 'staged' || /\bstaged\b/.test(outcome.detail)) {
-    const file = join(repoRoot, 'RELEASE-READINESS.md')
-    const text = existsSync(file) ? readFileSync(file, 'utf8') : undefined
-    process.stdout.write(securityReminder(text, target))
-  }
+  if (outcome.status === 'failed') process.exitCode = outcome.code
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

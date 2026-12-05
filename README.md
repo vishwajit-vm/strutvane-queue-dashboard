@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Package | `@strutvane/queue-dashboard` (not published yet: it needs the queue in `@strutvane/framework` 0.3) |
+| Package | `@strutvane/queue-dashboard` 0.1.0 (first release; needs `@strutvane/framework` `^0.3.0`, the first version with the queue) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
 | License | MIT ([LICENSE](LICENSE)); the name is covered by [TRADEMARKS.md](TRADEMARKS.md) |
 

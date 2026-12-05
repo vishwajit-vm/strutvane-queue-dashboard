@@ -1,6 +1,6 @@
 {
   "name": "@strutvane/queue-dashboard",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "description": "A queue dashboard for Strutvane apps, like Laravel Horizon: throughput, wait time, runtime percentiles and failure rate per queue, jobs by status with redacted payloads, retry and forget failed jobs, batches, workers and the schedule, behind a deny-by-default platform gate.",
   "keywords": [
     "strutvane",
@@ -73,13 +73,13 @@
     "test:perf": "vitest run --config vitest.perf.config.ts"
   },
   "peerDependencies": {
-    "@strutvane/framework": "^0.2.0-next.0"
+    "@strutvane/framework": "^0.3.0"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
     "@changesets/cli": "3.0.3",
     "@electric-sql/pglite": "0.5.16",
-    "@strutvane/framework": "0.2.0-next.2",
+    "@strutvane/framework": "0.3.0",
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.0",
@@ -103,8 +103,8 @@
     ],
     "kind": "package",
     "docs": "https://github.com/vishwajit-vm/strutvane-queue-dashboard#readme",
-    "framework": "^0.2.0-next.0",
-    "compat": "^0.2.0-next.0",
+    "framework": "^0.3.0",
+    "compat": "^0.3.0",
     "installer": "./dist/installer.mjs",
     "installs": {
       "config": [

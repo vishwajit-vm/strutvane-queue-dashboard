@@ -1,4 +1,4 @@
 # Changesets
 
-Every change to the published package adds one: `npx changeset`. The repo is in pre mode (`next`
-tag) until the 0.3 train is released.
+Every change to the published package adds one: `npx changeset`. Versions are plain 0.x (no
+`-next` pre-release tag; hub decision #137), so the repo is not in pre mode.

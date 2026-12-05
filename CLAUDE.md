@@ -12,8 +12,8 @@ A queue dashboard for Strutvane apps (Laravel Horizon): metrics per queue (throu
 
 ## Status
 
-- Version `0.2.0` in package.json; the pending minor changeset makes it `0.3.0-next.0` (pre mode `next`). Not on npm, not committed yet. See `NEXT.md` and `RELEASE-READINESS.md`.
-- **The queue API (`@strutvane/framework/queue`) is not published yet** (framework 0.3, branch `v2/queues`). The committed dev dependency is the published framework; tests run on a local build installed with `npm install --no-save` (NEXT.md "How to verify"). Never commit a `file:`/`link:` spec.
+- Version `0.1.0` (first release, plain 0.x per decision #137; not in changesets pre mode). Not on npm yet: the release PR waits for the lead. See `NEXT.md` and `RELEASE-READINESS.md`.
+- Built and tested against the published `@strutvane/framework` 0.3.0 (the first version with `./queue`); peer and `strutvane.compat` are `^0.3.0`. Never commit a `file:`/`link:` spec.
 
 ## Code map
 

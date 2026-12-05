@@ -1,9 +1,33 @@
-# NEXT: `@strutvane/queue-dashboard`, 2026-11-30
+# NEXT: `@strutvane/queue-dashboard`, 2026-12-05
 
-## 2026-11-30: second security review fixed (UNCOMMITTED, on top of 0c176a8)
+## 2026-12-05: first release prepared (0.1.0, framework 0.3.0)
 
-Branch `v2/queue-dashboard`, head 0c176a8 (the 29 Nov build, committed). The fixes below are in
-the working tree only: not committed, not pushed (coordinator's instruction).
+- Framework 0.3.0 (with `./queue`) is on npm: dev dependency `0.3.0`, peer and
+  `strutvane.framework` / `strutvane.compat` `^0.3.0`. Plain `npm ci && npm run ci` now works (no
+  local framework tarball). No code change was needed.
+- Plain 0.x (decision #137): left changesets pre mode (`pre.json` removed), version set to 0.0.0
+  and `changeset version` made it **0.1.0** (CHANGELOG entry from `initial-queue-dashboard.md`).
+- Shared tooling re-synced from strutvane-tooling `main` (temporary `queue-dashboard` target): the
+  first scaffold had copied the unmerged `feat/release-hygiene` tooling (`npm-release` environment,
+  split build/stage jobs). The 10 scripts only that version used were removed, so the release
+  workflow matches every released add-on. Tooling still needs a permanent `queue-dashboard` target.
+- Two example URLs with credentials in tests carry `// trufflehog:ignore`. Older commits (0c176a8,
+  9cdb878) hold them unmarked, so the PR goes from a single-commit branch.
+- **Results 2026-12-05** (Windows, Node 24, npm 11.19, Docker on, machine shared with other
+  gates; *agent-reported*): `npm ci` then `npm run ci` green 4× in a row (1 run before the two
+  test-comment markers, then 3× on the final code): 17 files, **229 passed / 0 skipped** (Docker
+  suites ran: MySQL 8.4, MariaDB 11.4, PostgreSQL 18, plus SQLite and PGlite), coverage 97.09 stmts /
+  90.39 branches / 98.15 funcs / 97.81 lines, build OK. `check-code-rules.mjs`, `check-deps.mjs`,
+  `check-package.mjs` (21 files) and publint OK; `npm audit --omit=dev` 0. A local TruffleHog
+  3.99.9 scan of the tree finds nothing unmarked. attw is left to CI.
+- **Open:** L8 (rate limits, overview caching) stays open (THREAT-MODEL §5). A
+  `security-reviewer` re-review of the 2026-11-30 fixes has still not run. Skeleton
+  `wildcardExclude` item below. Hub items (Next 6).
+
+## 2026-11-30: second security review fixed (committed as 9cdb878)
+
+Branch `v2/queue-dashboard`, on top of 0c176a8 (the 29 Nov build). The fixes below were later
+committed and pushed as 9cdb878.
 
 **Fixed, each with tests:**
 
@@ -57,7 +81,7 @@ publish; the office git identity was active). Commit with the personal identity 
 `node scripts/identity-check.mjs` prints `OK`. No test run or container of this package is left
 running (containers `strutvane-qd-test-*` removed).
 
-## Done (uncommitted)
+## Done (committed as 0c176a8)
 
 - **Scaffold** like the newest add-ons (health): package.json with the `strutvane` block,
   tsconfig, biome, vitest (`maxWorkers: 4`, Docker global setup), tsdown; the canonical library
@@ -121,30 +145,21 @@ running (containers `strutvane-qd-test-*` removed).
 - Not run: publint, attw, `check-package.mjs`, `strutvane-ecosystem-guardian`, a re-review after
   the fixes, an installer e2e in a real skeleton app.
 
-## How to verify (the queue API is not on npm yet)
+## How to verify
 
 ```bash
-cd C:\personal_projects\strutvane-work\fw-queues          # framework v2/queues, uncommitted, dist current
-npm pack --ignore-scripts --pack-destination <dir>        # strutvane-framework-0.2.0-next.1.tgz
-cd C:\personal_projects\strutvane\packages\queue-dashboard
+cd C:personal_projectsstrutvanepackagesqueue-dashboard
 npm ci
-npm install --no-save --ignore-scripts <dir>\strutvane-framework-0.2.0-next.1.tgz
 npm run ci        # 3× in a row; Docker on (containers strutvane-qd-test-*, removed after)
 ```
 
-package.json keeps the published `@strutvane/framework` 0.2.0-next.2 (dev) and `^0.2.0-next.0`
-(peer); plain `npm ci && npm run ci` fails typecheck until the framework ships `./queue` (0.3).
-
 ## Next
 
-1. Run the gate above 3× green on the current code; record the numbers here and in
-   RELEASE-READINESS.md (R1, R2, R3 rows).
-2. Commit (personal identity), e.g. `feat: queue dashboard (metrics, jobs, actions, batches, workers, schedule)`.
-3. A `security-reviewer` re-review of the fixes; add the row to THREAT-MODEL.md's review log.
-4. When framework 0.3 with `./queue` is on npm: bump peer/dev/`strutvane.compat`, `npm install`,
-   plain `npm ci && npm run ci` 3×; publint, attw, `check-package.mjs`.
-5. `@strutvane/auth`: ship `system.queues`, `system.queues.manage`, `system.queues.payloads`
-   for platform roles (or document granting them).
-6. Hub: integration-map row (hooks, container tokens, installer, HTTP), tooling manifest target
+1. The lead: release setup (npm trusted publisher, `RELEASE_ENABLED`), then merge the release PR;
+   CI stages 0.1.0 and the lead approves it on npmjs.com.
+2. A `security-reviewer` re-review of the 2026-11-30 fixes; add the row to THREAT-MODEL.md.
+3. L8: per-actor rate limit and short overview cache (decide the design first).
+4. Skeleton (other repo): `'queueDashboard'` in `wildcardExclude`; grants for platform roles.
+5. Hub: integration-map row (hooks, container tokens, installer, HTTP), tooling manifest target
    `queue-dashboard`, the two RFC-0006 amendments, docs page, catalogue entry.
-7. Later: `./react` screen for `@strutvane/ui`; optional `queue-dashboard:prune` command.
+6. Later: `./react` screen for `@strutvane/ui`; optional `queue-dashboard:prune` command.
