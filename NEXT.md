@@ -1,4 +1,38 @@
-# NEXT: `@strutvane/queue-dashboard`, 2026-12-05
+# NEXT: `@strutvane/queue-dashboard`, 2026-12-12
+
+## 2026-12-12: framework 0.4 support for the 0.1.0 release (`release/0.1.0`, PR #1)
+
+- `@strutvane/framework`: peer, `strutvane.framework` and `strutvane.compat` `^0.4.0` (the 0.4 CLI
+  refuses add-ons that declare `^0.3.0`: `incompatible_package`, exit 7), dev dependency exactly
+  `0.4.2` (npm `latest`). Lockfile regenerated with `npm install`. README, CLAUDE.md and the 0.1.0
+  CHANGELOG entry say the same.
+- No code change was needed: `/queue`, `/database`, `/core`, `/contracts`, `/devkit`, `/schema` and
+  the root entry still export everything used, and `tsc` and the tests pass unchanged on 0.4.2.
+- Three fake credentials in `test/redact.test.ts` (a `password` value, a URL with `user:pw@`, a
+  JWT-shaped string) now carry `// trufflehog:ignore` on their own line.
+- Synced files from strutvane-tooling `main` b6aff20 (`sync.mjs --repo queue-dashboard`, now a
+  permanent manifest target): `.github/workflows/ci.yml` (the `integration` job; no
+  `test:integration` here, so it passes without running anything), then `release.yml` and
+  `publish-if-new.mjs` (tooling#10: never stage a 0.0.0 placeholder or a main with pending
+  changesets). The script's own functions give this repo: version 0.1.0, no pending changesets, tag
+  `latest`, so a release run stages 0.1.0.
+- Version: **0.1.0** in package.json with its CHANGELOG entry; no pending changeset.
+- **Gate 2026-12-12** (Windows, Node 24, npm 11.19), `npm ci` then `npm run ci`, 3 in a row:
+  First series (Docker Desktop was down when it started): all exit 0, 17 files each; runs 1-2
+  196 passed + 33 real-server tests skipped (coverage 96.18/89.39/97.41/96.86), run 3 229 passed
+  (Docker had come up; 97.09/90.39/98.15/97.81). Docker was not started by this session. Second
+  series on the final tree (release files synced), Docker up: **229 passed / 0 skipped, 3x**, all
+  exit 0, coverage 97.09/90.39/98.15/97.81 each (MySQL 8.4, MariaDB 11.4, PostgreSQL 18 in
+  throwaway strutvane-qd-test-* containers, removed after; none left). check-code-rules,
+  check-deps, check-package OK; publint/attw left to CI.
+- **Found, not fixed (outside the upgrade's scope; worth doing before 0.1.0 ships):** the installer's
+  migration stub (`src/install/stubs.ts`) creates `queue_dashboard_metrics`, `_jobs` and `_workers`
+  without `{ internal: true }`. The framework lists such tables under `resources` in
+  `.strutvane/resources.json` instead of `internal`; with a model for one of them, `migrate` would
+  also generate a CRUD route and sidebar entry. `@strutvane/import-export` marks its tables
+  internal. Once released, installed apps keep the stub, so fix it (with a test) before the merge.
+- Left: the lead sets up the npm trusted publisher and `RELEASE_ENABLED`, then merges PR #1. L8 and
+  the security re-review (below) are still open.
 
 ## 2026-12-05: first release prepared (0.1.0, framework 0.3.0)
 

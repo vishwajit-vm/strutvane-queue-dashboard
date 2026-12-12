@@ -15,7 +15,7 @@ describe('createRedactor().value', () => {
     expect(
       redactor.value({
         orderId: 'o-1',
-        password: 'hunter2',
+        password: 'hunter2', // trufflehog:ignore
         nested: { apiKey: 'k', list: [{ accessToken: 't', ok: 1 }] },
         customer: { email: 'a@example.test', Phone_Number: '+1 555', name: 'Ada' },
       }),
@@ -60,8 +60,8 @@ describe('createRedactor().value', () => {
 
   it('masks secrets inside strings', () => {
     const out = redactor.value({
-      note: 'call with Bearer abc.def-ghi and password=hunter2 at https://user:pw@db.example.test/x',
-      jwt: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl',
+      note: 'call with Bearer abc.def-ghi and password=hunter2 at https://user:pw@db.example.test/x', // trufflehog:ignore
+      jwt: 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJl', // trufflehog:ignore
     }) as Record<string, string>
     expect(out['note']).not.toContain('abc.def-ghi')
     expect(out['note']).not.toContain('hunter2')
