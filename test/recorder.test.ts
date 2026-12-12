@@ -172,6 +172,37 @@ describe('MetricsRecorder', () => {
     expect(await store.workers(0)).toHaveLength(1)
   })
 
+  it('writes the stopped beat of a worker that stops while a write is in flight', async () => {
+    // A store whose first write waits until the test releases it.
+    let release: () => void = () => undefined
+    class SlowStore extends MemoryMetricsStore {
+      #first = true
+      override async write(batch: {
+        metrics: readonly MetricsDelta[]
+        jobs: readonly RecentJob[]
+        workers: readonly WorkerBeat[]
+      }): Promise<void> {
+        if (this.#first) {
+          this.#first = false
+          await new Promise<void>((resolve) => {
+            release = resolve
+          })
+        }
+        await super.write(batch)
+      }
+    }
+    const { recorder, store } = setup(new SlowStore())
+    recorder.listener(event('queue.worker.started', { reason: 'default' }))
+    recorder.listener(event('queue.job.processed', { durationMs: 5 }))
+    const inFlight = recorder.flush() // snapshot: running, processed 1
+    recorder.listener(event('queue.job.processed', { durationMs: 5 }))
+    recorder.listener(event('queue.worker.stopping', { reason: 'stopped' }))
+    const followUp = recorder.flush() // must write the final state after the first write
+    release()
+    await Promise.all([inFlight, followUp])
+    expect((await store.workers(0))[0]).toMatchObject({ status: 'stopped', processed: 2 })
+  })
+
   it('never throws into the queue, even on a malformed event', () => {
     const { recorder, logger } = setup()
     expect(() => recorder.listener(null as unknown as QueueEvent)).not.toThrow()

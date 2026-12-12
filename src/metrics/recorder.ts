@@ -347,6 +347,10 @@ export class MetricsRecorder {
     const recent = this.#recent
     this.#metrics = new Map()
     this.#recent = []
+    // Only workers that were already final when this snapshot was taken have had their last
+    // heartbeat in it. A worker that stops while this write is in flight is final by the time it
+    // returns, but its "stopped" beat is not in this batch: it stays for the follow-up write.
+    const finalInSnapshot = new Set(this.#workers.filter((worker) => worker.final))
     const beats: WorkerBeat[] = this.#workers.map((worker) => ({
       id: worker.id,
       host: this.#host,
@@ -364,8 +368,10 @@ export class MetricsRecorder {
     try {
       await this.#store.write({ metrics: deltas, jobs: recent, workers: beats })
       // A worker that stopped has had its last heartbeat written: forget it.
-      for (let index = this.#workers.length - 1; index >= 0; index--)
-        if (this.#workers[index]?.final === true) this.#workers.splice(index, 1)
+      for (let index = this.#workers.length - 1; index >= 0; index--) {
+        const worker = this.#workers[index]
+        if (worker !== undefined && finalInSnapshot.has(worker)) this.#workers.splice(index, 1)
+      }
     } catch (error) {
       this.#restore(metrics, recent)
       this.#warn('queue dashboard: metrics could not be written; they are kept and retried', error)

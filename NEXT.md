@@ -1,3 +1,8 @@
+# 2026-12-12 ~23:55 IST (coordinator): two fixes before 0.1.0
+- The installer's migration stub now creates `queue_dashboard_metrics`, `_jobs` and `_workers` with `{ internal: true }`: bookkeeping tables, never app resources (no CRUD API or admin page). Test in `test/installer.test.ts` (fails without the fix).
+- Recorder race: a worker that stopped while a heartbeat write was in flight was dropped after that write, so its final "stopped" beat was never written and the dashboard showed it as running. Only workers already final at snapshot time are dropped now. Test in `test/recorder.test.ts` (fails without the fix); found by the MySQL end-to-end test under load.
+- Coordinator gate: `npm run ci` 3x, 230 passed each.
+
 # NEXT: `@strutvane/queue-dashboard`, 2026-12-12
 
 ## 2026-12-12: framework 0.4 support for the 0.1.0 release (`release/0.1.0`, PR #1)
