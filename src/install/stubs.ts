@@ -83,6 +83,8 @@ export const MIGRATION_SOURCE: string = `import { migration } from '@strutvane/f
 // histograms (h0-h15), recent job outcomes and worker heartbeats, from queue events. Ids, names,
 // timings and error codes only: never job data. Times are epoch milliseconds. The dashboard prunes
 // them itself (metrics.retentionDays and metrics.recentHours in config/queue-dashboard.ts).
+// internal: true marks bookkeeping tables, never listed as app resources (no CRUD API or admin page),
+// even if the app later adds a model for one of them.
 export default migration({
   up(schema) {
     schema.create('queue_dashboard_metrics', (t) => {
@@ -99,7 +101,7 @@ export default migration({
       t.bigInteger('runtime_max').default(0)
 ${histogram}
       t.index(['bucket_at'])
-    })
+    }, { internal: true })
     schema.create('queue_dashboard_jobs', (t) => {
       t.string('id', 64).primary()
       t.string('job_id', 64)
@@ -113,7 +115,7 @@ ${histogram}
       t.bigInteger('recorded_at')
       t.index(['recorded_at'])
       t.index(['job_id'])
-    })
+    }, { internal: true })
     schema.create('queue_dashboard_workers', (t) => {
       t.string('id', 64).primary()
       t.string('host', 255)
@@ -127,7 +129,7 @@ ${histogram}
       t.bigInteger('failed').default(0)
       t.string('last_error', 128).nullable()
       t.index(['last_seen_at'])
-    })
+    }, { internal: true })
   },
   down(schema) {
     schema.dropIfExists('queue_dashboard_workers')

@@ -56,6 +56,19 @@ describe('installer', () => {
     expect(result.committed).toBe(true)
     expect(read(root, CONFIG_PATH)).toBe(CONFIG_SOURCE)
     expect(read(root, MIGRATION_PATH)).toContain("schema.create('queue_dashboard_metrics'")
+    // Bookkeeping tables are internal: never app resources (no CRUD API or admin page).
+    const migrationSource = read(root, MIGRATION_PATH)
+    for (const table of [
+      'queue_dashboard_metrics',
+      'queue_dashboard_jobs',
+      'queue_dashboard_workers',
+    ]) {
+      // The create call for this table runs up to the first line that closes it at 4 spaces.
+      const block = new RegExp(
+        `schema\\.create\\('${table}', \\(t\\) => \\{[\\s\\S]*?\\n {4}\\}([^\\n]*)\\)\\n`,
+      )
+      expect(block.exec(migrationSource)?.[1]).toBe(', { internal: true }')
+    }
     expect(read(root, '.env')).toMatch(/^QUEUE_DASHBOARD_ENABLED=true$/m)
     expect(read(root, '.env.example')).toMatch(/^QUEUE_DASHBOARD_ENABLED=/m)
     expect(read(root, 'bootstrap/providers.ts')).toContain(
