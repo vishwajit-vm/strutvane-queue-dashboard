@@ -4,7 +4,7 @@
 
 ### Minor Changes
 
-- First release of `@strutvane/queue-dashboard`, a queue dashboard in the spirit of Laravel Horizon, for the queue in `@strutvane/framework` (RFC-0006, since 0.3). Plain 0.x versioning (no `-next` tag); `@strutvane/framework` is a peer at `^0.4.0` (the 0.4 release line, which the 0.4 CLI requires in `strutvane.compat`), built and tested against 0.4.2.
+- First release of `@strutvane/queue-dashboard`, a queue dashboard in the spirit of Laravel Horizon, for the queue in `@strutvane/framework` (RFC-0006, since 0.3). Plain 0.x versioning (no `-next` tag); `@strutvane/framework` is a peer at `^0.4.0 || ^0.5.0` (the 0.4 and 0.5 release lines; `strutvane.compat` is the same, so the 0.4 and 0.5 CLIs accept the package), built and tested against 0.5.0.
   
   - **Overview:** throughput, failure rate and p50/p95/p99 runtime per queue and per job over 15 minutes to 7 days, live pending/delayed/reserved counts and the oldest runnable job's wait, active workers and a throughput chart. Metrics come from the queue's observability events (ids, names, timings and error codes only), buffered and written to the dashboard's own tables with retention.
   - **Jobs:** pending, delayed and reserved jobs (database connections), recent outcomes, failed jobs, cursor paging and filters; job detail with chain, batch, error, stack and history. Payloads are hidden unless the caller has `queueDashboard.payloads`, always redacted (secret-looking keys, the app's own keys, secrets in strings and in object keys), and every detail shown with its payload is audited (`view_payload`). Rows whose signature no longer verifies are shown as unverified.

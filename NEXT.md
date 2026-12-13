@@ -5,6 +5,23 @@
 
 # NEXT: `@strutvane/queue-dashboard`, 2026-12-12
 
+## 2026-12-13: framework 0.4 or 0.5 (`release/0.1.0`, PR #1)
+
+- Framework 0.5.0 is on npm `latest`, so the package now accepts both lines: peer,
+  `strutvane.framework` and `strutvane.compat` `^0.4.0 || ^0.5.0`, dev `@strutvane/framework` `0.5.0`
+  (tests run on the newest line). CHANGELOG 0.1.0, README and CLAUDE.md say so. Version stays
+  `0.1.0`, no changeset.
+- No source or test change was needed. 0.5.0's CSRF Origin check on API writes sits in front of the
+  dashboard's own same-origin check and CSRF token; the action tests (same-origin requests through
+  the framework app) pass unchanged. The queue API, hooks and devkit the package uses are unchanged.
+- README: install leads with `node strut add queue-dashboard`; `node strut install:queue-dashboard`
+  is mentioned for a package installed by hand (framework 0.5 or later).
+- Lockfile resolves only from the npm registry; `npm audit --omit=dev --audit-level=high`: 0.
+- `npm ci` then `npm run ci` 3x in a row, all exit 0, with Docker on (real MySQL, MariaDB and
+  PostgreSQL in throwaway `strutvane-qd-test-*` containers, none left after): 17 files, 230 tests,
+  0 skipped, coverage 97.16 / 90.49–90.57 / 98.16 / 97.81.
+- Still not merged: the lead merges once the npm trusted publisher and `RELEASE_ENABLED` are set up.
+
 ## 2026-12-12: framework 0.4 support for the 0.1.0 release (`release/0.1.0`, PR #1)
 
 - `@strutvane/framework`: peer, `strutvane.framework` and `strutvane.compat` `^0.4.0` (the 0.4 CLI

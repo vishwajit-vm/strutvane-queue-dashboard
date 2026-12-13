@@ -4,20 +4,19 @@
 
 | | |
 |---|---|
-| Package | `@strutvane/queue-dashboard` 0.1.0 (first release; needs `@strutvane/framework` `^0.4.0`; the queue arrived in 0.3) |
+| Package | `@strutvane/queue-dashboard` 0.1.0 (first release; needs `@strutvane/framework` 0.4 or 0.5; the queue arrived in 0.3) |
 | Part of | [Strutvane](https://github.com/vishwajit-vm/strutvane), a TypeScript framework and package ecosystem for B2B apps, in the spirit of Laravel |
 | License | MIT ([LICENSE](LICENSE)); the name is covered by [TRADEMARKS.md](TRADEMARKS.md) |
 
 ## Install
 
 ```bash
-npm install @strutvane/queue-dashboard
-node strut install:queue-dashboard
-node strut queue:table      # the queue's own tables, if you haven't yet
-node strut migrate          # the dashboard's tables
+node strut add queue-dashboard   # installs the package and runs its installer
+node strut queue:table           # the queue's own tables, if you haven't yet
+node strut migrate               # the dashboard's tables
 ```
 
-The installer writes `config/queue-dashboard.ts` and a migration, adds `QUEUE_DASHBOARD_ENABLED` to `.env` and `.env.example`, and lists `QueueDashboardServiceProvider` in `bootstrap/providers.ts`. Running it twice changes nothing; `node strut remove queue-dashboard` undoes the edits and keeps your config, migration and data.
+If you installed the package yourself (`npm install @strutvane/queue-dashboard`), `node strut install:queue-dashboard` runs the same installer (framework 0.5 or later). The installer writes `config/queue-dashboard.ts` and a migration, adds `QUEUE_DASHBOARD_ENABLED` to `.env` and `.env.example`, and lists `QueueDashboardServiceProvider` in `bootstrap/providers.ts`. Running it twice changes nothing; `node strut remove queue-dashboard` undoes the edits and keeps your config, migration and data.
 
 ## Open it
 
