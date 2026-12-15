@@ -8,7 +8,7 @@ export default mergeConfig(
   sharedConfig,
   defineConfig({
     test: {
-      globalSetup: ['./test/helpers/db-servers.ts'],
+      globalSetup: ['test/support/run-hygiene.ts', './test/helpers/db-servers.ts'],
       testTimeout: 60_000,
       // Server databases are created per file; on a loaded machine that takes a few seconds.
       hookTimeout: 120_000,

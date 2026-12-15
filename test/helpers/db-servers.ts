@@ -4,7 +4,11 @@
  * Rules (ADR-0006: Docker is local-only and nothing Docker-related is committed):
  * - Each container gets a **unique name per run** (`strutvane-qd-test-<engine>-<random>`), so two
  *   runs (or two worktrees) never collide, and this file only ever removes the containers it
- *   started itself, by exact name. It never lists, stops or removes any other container.
+ *   started itself, by exact name, together with its anonymous volumes (`docker rm -fv`; the
+ *   database images declare volumes, and plain `rm -f` left them behind). Containers carry this
+ *   suite's label and are also removed on exit or a termination signal; ones a killed run left
+ *   behind are swept at the next start (`test/support/docker-hygiene.ts`). Nothing else is ever
+ *   listed, stopped or removed.
  * - Servers bind to 127.0.0.1 on a free port, with a random password that lives only in memory.
  * - Every test file creates its own database on the server ({@link serverDatabase}), so files run
  *   in parallel without sharing tables.
@@ -30,6 +34,12 @@ import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:net'
 import { promisify } from 'node:util'
 import type { TestProject } from 'vitest/node'
+import {
+  containerLabels,
+  removeContainer,
+  sweepStaleContainers,
+  trackContainer,
+} from '../support/docker-hygiene.ts'
 
 const run = promisify(execFile)
 const READY_TIMEOUT_MS = 240_000
@@ -207,6 +217,7 @@ function firstLine(error: unknown): string {
 /** Start the servers (or record why not) and hand their URLs to the test files. */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const suffix = `${process.pid}-${randomBytes(4).toString('hex')}`
+  if (dockerMode(process.env) !== 'off') await sweepStaleContainers()
   const { infos, started } = await resolveServers(
     SERVERS,
     {
@@ -231,6 +242,9 @@ async function startServer(server: ServerSpec, name: string): Promise<string> {
   const port = await freePort()
   const password = randomBytes(18).toString('base64url')
   const env = server.env(password).flatMap((entry) => ['-e', entry])
+  // Removed on exit or a termination signal if the teardown never runs. Tracked before `docker
+  // run`, which can time out after creating the container.
+  untracks.set(name, trackContainer(name))
   try {
     await run(
       'docker',
@@ -238,6 +252,7 @@ async function startServer(server: ServerSpec, name: string): Promise<string> {
         'run',
         '--rm',
         '-d',
+        ...containerLabels(),
         '--name',
         name,
         ...env,
@@ -288,14 +303,18 @@ async function dockerUnusable(): Promise<string | undefined> {
     : `Docker runs ${os === '' ? 'non-Linux' : os} containers here; the test servers need Linux containers`
 }
 
-/** Remove one container this run started, by exact name; "no such container" is fine. */
+/**
+ * Remove one container this run started, by exact name, with its anonymous volumes; "no such
+ * container" is fine.
+ */
 async function removeOwnContainer(name: string): Promise<void> {
-  try {
-    await run('docker', ['rm', '-f', name], { timeout: 60_000 })
-  } catch {
-    // Already gone.
-  }
+  await removeContainer(name)
+  untracks.get(name)?.()
+  untracks.delete(name)
 }
+
+/** The exit-time removal of each container started here, cancelled once it was removed. */
+const untracks = new Map<string, () => void>()
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
