@@ -12,6 +12,18 @@ import type { ServerInfo } from './db-servers.ts'
 // tests room under load (the defaults are 60 s), so a slow container start isn't a failure.
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 300_000 })
 
+/**
+ * mysql2 options for every connection the tests open to the run's own MySQL-family servers.
+ *
+ * Why `allowPublicKeyRetrieval`: MySQL 8 signs root in with caching_sha2_password, which needs the
+ * server's RSA public key on a connection without TLS. Since 3.26 mysql2 refuses to fetch that key
+ * unless asked (GHSA-f763-mv98-7rv9), because anyone on the network path could substitute their
+ * own key and recover the password. No such path exists here: each server is a container this run
+ * created, bound to 127.0.0.1 on a free port, with a random password that lives only in memory
+ * (`db-servers.ts`). MariaDB ignores it. Test-only: the package's own code opens no connection.
+ */
+export const TEST_SERVER_MYSQL_OPTIONS = { allowPublicKeyRetrieval: true } as const
+
 /** A database created for one test file. */
 export interface ServerDatabase {
   /** A URL pointing at the new database. */
@@ -68,7 +80,11 @@ export async function serverDatabase(
   }
   const mysql = await import('mysql2/promise')
   const admin = async (sql: string): Promise<void> => {
-    const connection = await mysql.createConnection({ uri: info.url, connectTimeout: 60_000 })
+    const connection = await mysql.createConnection({
+      uri: info.url,
+      connectTimeout: 60_000,
+      ...TEST_SERVER_MYSQL_OPTIONS,
+    })
     try {
       await connection.query(sql)
     } finally {

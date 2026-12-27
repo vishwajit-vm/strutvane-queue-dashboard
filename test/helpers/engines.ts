@@ -12,7 +12,7 @@ import {
   pgliteDriver,
   sqliteDriver,
 } from '@strutvane/framework/database'
-import { serverDatabase, skipReason } from './server-database.ts'
+import { serverDatabase, skipReason, TEST_SERVER_MYSQL_OPTIONS } from './server-database.ts'
 
 /** An open test database. */
 export interface OpenDatabase {
@@ -69,13 +69,21 @@ export const ENGINES: readonly Engine[] = [
   {
     name: 'mysql',
     skipped: skipReason('mysql'),
-    open: () => onServer('mysql', async (url) => new Connection(mysqlDriver({ uri: url }))),
+    open: () =>
+      onServer(
+        'mysql',
+        async (url) => new Connection(mysqlDriver({ uri: url, ...TEST_SERVER_MYSQL_OPTIONS })),
+      ),
   },
   {
     name: 'mariadb',
     skipped: skipReason('mariadb'),
     open: () =>
-      onServer('mariadb', async (url) => new Connection(await connectMysqlFamily({ uri: url }))),
+      onServer(
+        'mariadb',
+        async (url) =>
+          new Connection(await connectMysqlFamily({ uri: url, ...TEST_SERVER_MYSQL_OPTIONS })),
+      ),
   },
 ]
 
