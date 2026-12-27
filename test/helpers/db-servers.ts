@@ -340,7 +340,10 @@ async function ping(key: ServerSpec['key'], url: string): Promise<void> {
     return
   }
   const mysql = await import('mysql2/promise')
-  const connection = await mysql.createConnection(url)
+  // The readiness probe is the first sign-in, so it is the one that needs the server's RSA key.
+  // Same option as `TEST_SERVER_MYSQL_OPTIONS` in `server-database.ts` (the reason is there);
+  // not imported, because that module configures Vitest and this one is the global setup.
+  const connection = await mysql.createConnection({ uri: url, allowPublicKeyRetrieval: true })
   try {
     await connection.query('SELECT 1')
   } finally {
