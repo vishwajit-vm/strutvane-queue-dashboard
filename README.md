@@ -1,5 +1,9 @@
 # @strutvane/queue-dashboard
 
+[![npm](https://img.shields.io/npm/v/@strutvane/queue-dashboard)](https://www.npmjs.com/package/@strutvane/queue-dashboard)
+
+**npm:** [`@strutvane/queue-dashboard`](https://www.npmjs.com/package/@strutvane/queue-dashboard) · **Changelog:** [CHANGELOG.md](CHANGELOG.md) · **Docs:** [strutvane-docs.vercel.app](https://strutvane-docs.vercel.app/)
+
 **A queue dashboard for Strutvane apps, in the spirit of Laravel Horizon.** See throughput, wait time, runtime percentiles and failure rate per queue; browse pending, delayed, reserved, completed and failed jobs; open a job with its payload (redacted, and only if you may); retry, forget or flush failed jobs; follow batches, workers and the schedule. Closed by default, platform operators only, tenant-safe.
 
 | | |
