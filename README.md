@@ -67,6 +67,8 @@ app.container.value(QueueDashboardGateToken, {
 
 Only a literal `true` allows; a gate that throws hides the dashboard. Whatever your gate allows, **a signed-in actor with a `tenantId` only ever sees its own tenant's jobs**: lists and details show only jobs whose signed envelope names its tenant, every view that spans tenants (overview, completed, batches, workers, schedule) answers 403, and its flush removes only its own failed jobs.
 
+**Teams apps (ORM tenancy on).** The dashboard's own tables are shared bookkeeping (`{ internal: true, global: true }`): they hold no tenant data, and jobs of every team write them. A platform operator's requests run in `runWithoutTenant` (reported to your `onUnsafeTenancy` audit hook), because the framework marks its queue tables global only from 0.6.x (framework#119). Until then, a tenant actor's job list in a teams app needs that framework release.
+
 ## What you see
 
 - **Overview:** jobs per minute, processed, failed, failure rate, p50/p95/p99 runtime, jobs waiting now, active workers, a throughput chart, and a table per queue (pending, delayed, reserved, how long the oldest runnable job has waited) and per job. Windows: 15 minutes to 7 days.

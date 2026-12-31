@@ -84,7 +84,9 @@ export const MIGRATION_SOURCE: string = `import { migration } from '@strutvane/f
 // timings and error codes only: never job data. Times are epoch milliseconds. The dashboard prunes
 // them itself (metrics.retentionDays and metrics.recentHours in config/queue-dashboard.ts).
 // internal: true marks bookkeeping tables, never listed as app resources (no CRUD API or admin page),
-// even if the app later adds a model for one of them.
+// even if the app later adds a model for one of them. global: true makes them shared bookkeeping in a
+// teams app (they hold no tenant data, and the dashboard writes them from every team's jobs); without
+// it the ORM refuses every statement on them there.
 export default migration({
   up(schema) {
     schema.create('queue_dashboard_metrics', (t) => {
@@ -101,7 +103,7 @@ export default migration({
       t.bigInteger('runtime_max').default(0)
 ${histogram}
       t.index(['bucket_at'])
-    }, { internal: true })
+    }, { internal: true, global: true })
     schema.create('queue_dashboard_jobs', (t) => {
       t.string('id', 64).primary()
       t.string('job_id', 64)
@@ -115,7 +117,7 @@ ${histogram}
       t.bigInteger('recorded_at')
       t.index(['recorded_at'])
       t.index(['job_id'])
-    }, { internal: true })
+    }, { internal: true, global: true })
     schema.create('queue_dashboard_workers', (t) => {
       t.string('id', 64).primary()
       t.string('host', 255)
@@ -129,7 +131,7 @@ ${histogram}
       t.bigInteger('failed').default(0)
       t.string('last_error', 128).nullable()
       t.index(['last_seen_at'])
-    }, { internal: true })
+    }, { internal: true, global: true })
   },
   down(schema) {
     schema.dropIfExists('queue_dashboard_workers')
