@@ -67,7 +67,7 @@ describe('installer', () => {
       const block = new RegExp(
         `schema\\.create\\('${table}', \\(t\\) => \\{[\\s\\S]*?\\n {4}\\}([^\\n]*)\\)\\n`,
       )
-      expect(block.exec(migrationSource)?.[1]).toBe(', { internal: true }')
+      expect(block.exec(migrationSource)?.[1]).toBe(', { internal: true, global: true }')
     }
     expect(read(root, '.env')).toMatch(/^QUEUE_DASHBOARD_ENABLED=true$/m)
     expect(read(root, '.env.example')).toMatch(/^QUEUE_DASHBOARD_ENABLED=/m)

@@ -26,6 +26,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import type { Actor, Logger } from '@strutvane/framework/contracts'
+import { runWithoutTenant } from '@strutvane/framework/database'
 import {
   type AccessDecision,
   buildAllowList,
@@ -731,7 +732,14 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
       cursors: cursorCodec(csrfKey, csrfSubject(access.actor)),
     }
     try {
-      return await route.run(context)
+      // A platform caller reads every tenant's queue bookkeeping on purpose (tenant callers stay
+      // confined by the handler). In a teams app the ORM refuses hand-written SQL on the queue's
+      // tables when no tenant is active, unless the work says it has none on purpose: the
+      // framework's queue tables are not marked global before framework 0.6.x (framework#119).
+      // The scope is reported to the app's onUnsafeTenancy audit hook (queue-dashboard#10).
+      return await (access.tenant === undefined
+        ? runWithoutTenant(PLATFORM_SCOPE, () => route.run(context))
+        : route.run(context))
     } catch (error) {
       if (isQueueDashboardError(error)) return problemFrom(error)
       log.error('queue dashboard: a request failed', {
@@ -748,6 +756,9 @@ export function createDashboardHandler(options: DashboardHandlerOptions): Dashbo
 
   return { basePath, matches, serve, fetch }
 }
+
+/** Why a platform caller's request runs without a tenant (the audit log's reason). */
+const PLATFORM_SCOPE = "queue dashboard: a platform operator reads every tenant's queue bookkeeping"
 
 /**
  * `scanned` (rows read to fill a page) for platform callers only: for a tenant caller it would
