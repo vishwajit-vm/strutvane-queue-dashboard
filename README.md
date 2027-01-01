@@ -136,3 +136,9 @@ The page is a thin client of a JSON API under the same path (GET `api/session`, 
 ## Security
 
 See [THREAT-MODEL.md](THREAT-MODEL.md) and [SECURITY.md](SECURITY.md). Report vulnerabilities privately (Security tab → Report a vulnerability).
+
+## Author
+
+Strutvane is created and maintained by **Vishwajit Mall** — [@vishwajitvm](https://github.com/vishwajitvm) · vishwajitmall50@gmail.com
+
+Trademarks: see [TRADEMARKS.md](TRADEMARKS.md).
