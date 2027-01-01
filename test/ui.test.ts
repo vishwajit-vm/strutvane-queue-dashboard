@@ -85,6 +85,20 @@ describe('the script', () => {
     expect(SCRIPT).toContain("credentials: 'same-origin'")
   })
 
+  it("echoes the framework's XSRF-TOKEN cookie in X-XSRF-TOKEN on POST (#23)", () => {
+    expect(SCRIPT).toContain("headers['x-xsrf-token'] = xsrf")
+    // Run the script's own cookie reader against a few cookie strings.
+    const source = /function xsrfToken\(\) \{[\s\S]*?\n {2}\}\n/.exec(SCRIPT)?.[0]
+    expect(source).toBeDefined()
+    const read = (cookie: string): unknown =>
+      new Function('document', `${source ?? ''}\nreturn xsrfToken();`)({ cookie })
+    expect(read('a=1; XSRF-TOKEN=ab%2Bc; b=2')).toBe('ab+c')
+    expect(read('XSRF-TOKEN=plain')).toBe('plain')
+    expect(read('MY-XSRF-TOKEN=x; other=1')).toBe('')
+    expect(read('XSRF-TOKEN=%E0%A4')).toBe('')
+    expect(read('')).toBe('')
+  })
+
   it('is valid JavaScript', () => {
     expect(() => new Function(SCRIPT)).not.toThrow()
   })

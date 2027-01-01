@@ -10,6 +10,7 @@ import {
   CSRF_TTL_MS,
   crossOriginReason,
   csrfSubject,
+  hostOrigin,
   issueCsrfToken,
   verifyCsrfToken,
 } from '../src/csrf.ts'
@@ -104,6 +105,60 @@ describe('crossOriginReason', () => {
     expect(crossOriginReason(post({ 'sec-fetch-site': 'cross-site' }))).toBe('cross-site request')
     expect(crossOriginReason(post({ 'sec-fetch-site': 'same-site' }))).toBe('cross-site request')
     expect(crossOriginReason(post({ 'sec-fetch-site': 'none' }))).toBe('cross-site request')
+  })
+
+  it('accepts the origin the browser used when the request URL is the bind address (#23)', () => {
+    // Behind the Docker dev port mapping the framework builds request URLs from the address it is
+    // bound to, while the browser (and its Origin) says localhost.
+    const docker = (headers: Record<string, string>) =>
+      new Request('http://127.0.0.1:3000/_strutvane/queues/api/failed/retry', {
+        method: 'POST',
+        headers: { host: 'localhost:3000', ...headers },
+      })
+    expect(crossOriginReason(docker({ origin: 'http://localhost:3000' }))).toBeUndefined()
+    expect(crossOriginReason(docker({ origin: 'http://127.0.0.1:3000' }))).toBeUndefined()
+    // Only that host, scheme and port: everything else is still another origin.
+    for (const origin of [
+      'http://evil.test',
+      'https://localhost:3000',
+      'http://localhost:3001',
+      'http://localhost',
+      'http://admin.localhost:3000',
+      'null',
+    ])
+      expect(crossOriginReason(docker({ origin }))).toBe('cross-origin request')
+    expect(
+      crossOriginReason(
+        docker({ origin: 'http://localhost:3000', 'sec-fetch-site': 'cross-site' }),
+      ),
+    ).toBe('cross-site request')
+  })
+
+  it('never lets a malformed Host name another origin', () => {
+    for (const host of [
+      'evil.test/x',
+      'user@evil.test',
+      'evil.test?x',
+      'evil.test#x',
+      'evil .test',
+      'evil.test\\x',
+      '',
+      'x'.repeat(256),
+    ]) {
+      expect(hostOrigin('http:', host)).toBeUndefined()
+      const request = new Request('http://127.0.0.1:3000/x', { method: 'POST' })
+      const headers = new Headers({ origin: 'http://evil.test' })
+      expect(
+        crossOriginReason({
+          url: request.url,
+          headers: new Headers([...headers, ['host', host]]),
+        } as Request),
+      ).toBe('cross-origin request')
+    }
+    expect(hostOrigin('http:', null)).toBeUndefined()
+    expect(hostOrigin('ftp:', 'localhost')).toBeUndefined()
+    expect(hostOrigin('http:', 'LocalHost:80')).toBe('http://localhost')
+    expect(hostOrigin('https:', '[::1]:8443')).toBe('https://[::1]:8443')
   })
 
   it('refuses a request whose URL cannot be parsed', () => {

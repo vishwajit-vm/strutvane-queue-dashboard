@@ -71,6 +71,19 @@ export const SCRIPT: string = `
   var poll = Math.max(2, Number(body.getAttribute('data-poll')) || 5) * 1000;
   var csrfMeta = document.querySelector('meta[name="queue-dashboard-csrf"]');
   var csrf = csrfMeta ? csrfMeta.getAttribute('content') || '' : '';
+  // The framework checks every cookie-authenticated POST itself, before the dashboard sees it, and
+  // wants the session's token from the XSRF-TOKEN cookie echoed in X-XSRF-TOKEN (as @strutvane/ui
+  // does); without it every action was refused with 419 "Page expired" in a real browser. Read on
+  // every POST: the framework reissues the cookie when the session changes.
+  function xsrfToken() {
+    var parts = (document.cookie || '').split(';');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      if (eq === -1 || parts[i].slice(0, eq).trim() !== 'XSRF-TOKEN') continue;
+      try { return decodeURIComponent(parts[i].slice(eq + 1).trim()); } catch (e) { return ''; }
+    }
+    return '';
+  }
   var view = document.getElementById('view');
   var statusEl = document.getElementById('status');
   var session = null;
@@ -139,9 +152,12 @@ export const SCRIPT: string = `
       });
   }
   function post(path, payload) {
+    var headers = { 'content-type': 'application/json', accept: 'application/json', 'x-queue-dashboard-csrf': csrf };
+    var xsrf = xsrfToken();
+    if (xsrf) headers['x-xsrf-token'] = xsrf;
     return fetch(base + '/api/' + path, {
       method: 'POST', credentials: 'same-origin',
-      headers: { 'content-type': 'application/json', accept: 'application/json', 'x-queue-dashboard-csrf': csrf },
+      headers: headers,
       body: JSON.stringify(payload)
     }).then(function (response) {
       return response.json().catch(function () { return null; }).then(function (data) {

@@ -91,22 +91,63 @@ export function verifyCsrfToken(
 }
 
 /**
- * Why a state-changing request is refused as cross-origin, or `undefined` when it is fine: the
- * `Origin` header (when sent) must be the request's own origin, and `Sec-Fetch-Site` (when sent)
- * must be `same-origin`. `null` origins never pass.
+ * The origin the browser used to reach the app: the request URL's scheme (the framework sets it
+ * from the connection, after its trusted-proxy rules) with the `Host` header the client asked for,
+ * which the framework has already checked against its host allowlist. `undefined` when there is no
+ * usable `Host` (missing, or not a plain `host[:port]`).
+ *
+ * This is the framework's own definition (`ownOrigin()` in its CSRF check), and it is the one that
+ * matters behind a port mapping: the framework builds `request.url` from the address it is bound
+ * to, so in the Docker dev setup a browser on `http://localhost:3000` reaches a server whose
+ * request URLs say `http://127.0.0.1:3000`. Comparing `Origin` with `request.url` alone refused
+ * every action from the app's own page there (queue-dashboard#23).
+ *
+ * @example
+ * hostOrigin('http:', 'localhost:3000') // 'http://localhost:3000'
+ * hostOrigin('http:', 'evil.test/x')    // undefined
+ */
+export function hostOrigin(protocol: string, host: string | null): string | undefined {
+  if (host === null) return undefined
+  const trimmed = host.trim()
+  // Only an authority: userinfo, a path, a query or spaces would let the value name another host.
+  if (trimmed === '' || trimmed.length > 255 || /[\s/\\?#@]/.test(trimmed)) return undefined
+  if (protocol !== 'http:' && protocol !== 'https:') return undefined
+  try {
+    return new URL(`${protocol}//${trimmed}`).origin
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Why a state-changing request is refused as cross-origin, or `undefined` when it is fine:
+ *
+ * - the `Origin` header (when sent) must be the app's own origin: the request URL's origin, or the
+ *   origin the browser used ({@link hostOrigin}: the same scheme with the `Host` it asked for).
+ *   Another site, another scheme or port, `null` and anything that isn't an origin never pass;
+ * - `Sec-Fetch-Site` (when sent) must be `same-origin`.
+ *
+ * A cross-site page can't choose the `Host` header of a request its victim's browser sends (the
+ * browser sets it to the target), so trusting it adds no way in; and actions still need the
+ * page's own token ({@link verifyCsrfToken}) in a custom header.
  *
  * @example
  * crossOriginReason(request) // 'cross-origin request' for a form posted from another site
  */
 export function crossOriginReason(request: Request): string | undefined {
-  let own: string
+  let url: URL
   try {
-    own = new URL(request.url).origin
+    url = new URL(request.url)
   } catch {
     return 'invalid request URL'
   }
   const origin = request.headers.get('origin')
-  if (origin !== null && origin !== own) return 'cross-origin request'
+  if (
+    origin !== null &&
+    origin !== url.origin &&
+    origin !== hostOrigin(url.protocol, request.headers.get('host'))
+  )
+    return 'cross-origin request'
   const site = request.headers.get('sec-fetch-site')
   if (site !== null && site !== 'same-origin') return 'cross-site request'
   return undefined
