@@ -13,7 +13,7 @@ A queue dashboard for Strutvane apps (Laravel Horizon): metrics per queue (throu
 ## Status
 
 - Version `0.1.0` (first release, plain 0.x per decision #137; not in changesets pre mode). Not on npm yet: the release PR waits for the lead. See `NEXT.md` and `RELEASE-READINESS.md`.
-- Built and tested against the published `@strutvane/framework` 0.5.0 (`./queue` arrived in 0.3.0); peer, `strutvane.framework` and `strutvane.compat` are `^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0`, so it works with framework 0.4, 0.5, 0.6 or 0.7 (the 0.4 CLI refuses add-ons that declare `^0.3.0`). Never commit a `file:`/`link:` spec.
+- Built and tested against the published `@strutvane/framework` 0.8.0 (`./queue` arrived in 0.3.0); peer, `strutvane.framework` and `strutvane.compat` are `^0.4.0 || ^0.5.0 || ^0.6.0 || ^0.7.0 || ^0.8.0`, so it works with framework 0.4, 0.5, 0.6, 0.7 or 0.8 (the 0.4 CLI refuses add-ons that declare `^0.3.0`). Never commit a `file:`/`link:` spec.
 
 ## Code map
 
