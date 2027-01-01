@@ -87,7 +87,7 @@
     "@types/node": "24.19.2",
     "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "5.1.2",
-    "fast-check": "4.10.2",
+    "fast-check": "5.0.1",
     "mysql2": "3.27.0",
     "pg": "8.23.1",
     "tsdown": "0.23.12",
