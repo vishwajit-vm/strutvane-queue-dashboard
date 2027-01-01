@@ -129,6 +129,10 @@ describe('createRedactor().value', () => {
         fc.string({ minLength: 6 }).filter((s) => !s.includes('REDACTED')),
         fc.jsonValue(),
         (key, secret, noise) => {
+          // The random noise is not redacted, so a secret that happens to appear inside it (the
+          // string "arguments" as a key of the noise, seed 1616183783) would fail the check for a
+          // reason that has nothing to do with redaction. Skip those coincidences.
+          fc.pre(!JSON.stringify(noise).includes(JSON.stringify(secret)))
           const value = { noise, deep: [{ [key]: secret }], [key]: { inner: secret } }
           const out = JSON.stringify(redactor.value(value))
           expect(out).not.toContain(JSON.stringify(secret))
