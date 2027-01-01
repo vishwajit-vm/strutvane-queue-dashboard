@@ -86,14 +86,14 @@ Payloads can hold personal data, so they are **hidden by default**. When shown, 
 
 ## Actions
 
-Retry, forget, flush and cancel are POST requests that need the page's CSRF token (`X-Queue-Dashboard-Csrf`), a same-origin request, JSON, and a **typed confirmation**: `{ "id": "<id>", "confirm": "<id>" }`, or `{ "confirm": "flush failed jobs" }`. Every action is audited through the framework logger (`warn` for destructive ones), or through your own hook. So is every job detail sent with its payload visible (`action: 'view_payload'`, the job id, never the data):
+Retry, forget, flush and cancel are POST requests that need the page's CSRF token (`X-Queue-Dashboard-Csrf`), the framework's own CSRF token (the page echoes the `XSRF-TOKEN` cookie in `X-XSRF-TOKEN`), a same-origin request, JSON, and a **typed confirmation**: `{ "id": "<id>", "confirm": "<id>" }`, or `{ "confirm": "flush failed jobs" }`. Every action is audited through the framework logger (`warn` for destructive ones), or through your own hook. So is every job detail sent with its payload visible (`action: 'view_payload'`, the job id, never the data):
 
 ```ts
 import { QueueDashboardAuditToken } from '@strutvane/queue-dashboard/provider'
 app.container.value(QueueDashboardAuditToken, (event) => auditLog.write(event)) // { action, actorId, tenantId, target, count, outcome, … }
 ```
 
-Retrying runs a job again (it may send an e-mail twice): jobs should be idempotent (RFC-0006). Under the `sync` connection the retried job runs inside the request. Refused actions (bad CSRF token, missing permission) are audited too, with `outcome: 'refused'`. List cursors are sealed and only work for the caller they were issued to.
+Retrying runs a job again (it may send an e-mail twice): jobs should be idempotent (RFC-0006). Under the `sync` connection the retried job runs inside the request. "Same origin" means the `Origin` is the origin the browser used to reach the app, its scheme with the `Host` it asked for (the framework's own rule), so actions also work behind a port mapping such as the Docker dev setup, where the server's request URLs name its bind address (`http://127.0.0.1:3000`) while the browser is on `http://localhost:3000`. Another site, scheme or port, a sibling subdomain, `null` and `Sec-Fetch-Site: cross-site`/`same-site` are refused even with valid tokens. Refused actions (bad CSRF token, missing permission) are audited too, with `outcome: 'refused'`. List cursors are sealed and only work for the caller they were issued to.
 
 ## How metrics are collected
 
